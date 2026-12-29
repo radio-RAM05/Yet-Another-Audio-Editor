@@ -1,0 +1,191 @@
+#include "audio/AudioBuffer.h"
+#include "audio/EditorEngine.h"
+#include "audio/WavFile.h"
+
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using yaee::AudioBuffer;
+using yaee::EditorEngine;
+using yaee::WavFile;
+
+void expect(bool condition, const std::string& message)
+{
+    if (!condition) {
+        throw std::runtime_error(message);
+    }
+}
+
+void expectNear(float actual, float expected, float tolerance = 0.0001F)
+{
+    if (std::abs(actual - expected) > tolerance) {
+        throw std::runtime_error("Expected " + std::to_string(expected) + ", got " + std::to_string(actual));
+    }
+}
+
+AudioBuffer mono(std::vector<float> samples)
+{
+    return AudioBuffer(8000, 1, std::move(samples));
+}
+
+void testAudioBuffer()
+{
+    AudioBuffer buffer = mono({0.0F, 0.25F, -0.5F, 1.0F});
+    expect(buffer.frameCount() == 4, "Unexpected frame count.");
+    expectNear(buffer.sample(2, 0), -0.5F);
+    buffer.setSample(2, 0, 0.75F);
+    expectNear(buffer.sample(2, 0), 0.75F);
+
+    bool threw = false;
+    try {
+        static_cast<void>(buffer.sample(4, 0));
+    } catch (const std::out_of_range&) {
+        threw = true;
+    }
+    expect(threw, "Out-of-range access must throw.");
+
+    AudioBuffer silent = AudioBuffer::silent(44100, 2, 3);
+    expect(silent.frameCount() == 3 && silent.channels() == 2, "Invalid silent buffer.");
+    expectNear(silent.sample(2, 1), 0.0F);
+}
+
+void testWavRoundTrip()
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "yaee-roundtrip.wav";
+    const AudioBuffer original(16000, 2, {0.0F, 0.25F, -0.5F, 1.0F, -1.0F, 0.5F, 0.1F, -0.1F});
+    WavFile::save(path.string(), original);
+    const AudioBuffer loaded = WavFile::load(path.string());
+    std::filesystem::remove(path);
+
+    expect(loaded.sampleRate() == 16000, "Unexpected sample rate.");
+    expect(loaded.channels() == 2, "Unexpected channel count.");
+    expect(loaded.frameCount() == 4, "Unexpected WAV frame count.");
+    for (std::size_t index = 0; index < original.samples().size(); ++index) {
+        expectNear(loaded.samples()[index], original.samples()[index]);
+    }
+}
+
+void testCutCopyPasteUndoRedo()
+{
+    EditorEngine engine;
+    engine.setBuffer(mono({0.0F, 0.1F, 0.2F, 0.3F, 0.4F}));
+    engine.setSelection(1, 3);
+    engine.copy();
+    expect(engine.hasClipboard(), "Copy must fill the clipboard.");
+
+    engine.cut();
+    expect(engine.buffer().frameCount() == 3, "Cut must remove the selection.");
+    expectNear(engine.buffer().sample(0, 0), 0.0F);
+    expectNear(engine.buffer().sample(1, 0), 0.3F);
+    expectNear(engine.buffer().sample(2, 0), 0.4F);
+    expect(engine.canUndo(), "Cut must create an undo snapshot.");
+
+    engine.undo();
+    expect(engine.buffer().frameCount() == 5, "Undo must restore the cut frames.");
+    expectNear(engine.buffer().sample(1, 0), 0.1F);
+    expectNear(engine.buffer().sample(2, 0), 0.2F);
+    expect(engine.canRedo(), "Undo must create a redo snapshot.");
+
+    engine.redo();
+    expect(engine.buffer().frameCount() == 3, "Redo must reapply the cut.");
+    engine.paste();
+    expect(engine.buffer().frameCount() == 5, "Paste must restore the clipboard frames.");
+    const std::vector<float> expected = {0.0F, 0.1F, 0.2F, 0.3F, 0.4F};
+    for (std::size_t index = 0; index < expected.size(); ++index) {
+        expectNear(engine.buffer().samples()[index], expected[index]);
+    }
+
+    engine.undo();
+    expect(engine.buffer().frameCount() == 3, "Undo must revert the paste.");
+}
+
+void testPasteReplacesSelection()
+{
+    EditorEngine engine;
+    engine.setBuffer(mono({0.0F, 0.1F, 0.2F, 0.3F}));
+    engine.setSelection(1, 2);
+    engine.copy();
+    engine.setSelection(2, 4);
+    engine.paste();
+
+    expect(engine.buffer().frameCount() == 3, "Paste must replace the selected frame count.");
+    expectNear(engine.buffer().sample(0, 0), 0.0F);
+    expectNear(engine.buffer().sample(1, 0), 0.1F);
+    expectNear(engine.buffer().sample(2, 0), 0.1F);
+}
+
+void testFadeAndNormalize()
+{
+    EditorEngine engine;
+    engine.setBuffer(mono({0.25F, 0.5F, 0.75F, 1.0F}));
+    engine.fadeIn();
+    expectNear(engine.buffer().sample(0, 0), 0.0F);
+    expectNear(engine.buffer().sample(1, 0), 0.5F / 3.0F);
+    expectNear(engine.buffer().sample(3, 0), 1.0F);
+
+    engine.undo();
+    expectNear(engine.buffer().sample(0, 0), 0.25F);
+    engine.fadeOut();
+    expectNear(engine.buffer().sample(0, 0), 0.25F);
+    expectNear(engine.buffer().sample(3, 0), 0.0F);
+
+    engine.setBuffer(mono({0.25F, -0.5F}));
+    engine.normalize();
+    expectNear(engine.buffer().sample(0, 0), 0.5F);
+    expectNear(engine.buffer().sample(1, 0), -1.0F);
+}
+
+void testSelectionEffects()
+{
+    EditorEngine engine;
+    engine.setBuffer(mono({0.5F, 0.5F, 0.5F, 0.5F}));
+    engine.setSelection(1, 3);
+    engine.normalize();
+
+    expectNear(engine.buffer().sample(0, 0), 0.5F);
+    expectNear(engine.buffer().sample(1, 0), 1.0F);
+    expectNear(engine.buffer().sample(2, 0), 1.0F);
+    expectNear(engine.buffer().sample(3, 0), 0.5F);
+}
+
+void testLoadError()
+{
+    EditorEngine engine;
+    std::string error;
+    expect(!engine.loadWav("/path/that/does/not/exist.wav", &error), "Loading a missing file must fail.");
+    expect(!error.empty(), "A loading error must be reported.");
+}
+
+}
+
+int main()
+{
+    const std::vector<std::pair<std::string, void (*)()>> tests = {
+        {"AudioBuffer", testAudioBuffer},
+        {"WavRoundTrip", testWavRoundTrip},
+        {"CutCopyPasteUndoRedo", testCutCopyPasteUndoRedo},
+        {"PasteReplacesSelection", testPasteReplacesSelection},
+        {"FadeAndNormalize", testFadeAndNormalize},
+        {"SelectionEffects", testSelectionEffects},
+        {"LoadError", testLoadError},
+    };
+
+    int failures = 0;
+    for (const auto& [name, test] : tests) {
+        try {
+            test();
+            std::cout << "[PASS] " << name << '\n';
+        } catch (const std::exception& exception) {
+            ++failures;
+            std::cerr << "[FAIL] " << name << ": " << exception.what() << '\n';
+        }
+    }
+    return failures == 0 ? 0 : 1;
+}
