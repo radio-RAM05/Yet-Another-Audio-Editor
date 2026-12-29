@@ -11,7 +11,6 @@
 class ClipLane;
 class QCheckBox;
 class QComboBox;
-class QDoubleSpinBox;
 class QPushButton;
 class QSpinBox;
 class QTimer;
@@ -19,6 +18,7 @@ class QVBoxLayout;
 
 namespace yaee {
 class RecordEngine;
+class PlaybackEngine;
 }
 class TimelineRuler;
 class VuMeterWidget;
@@ -58,10 +58,10 @@ private:
     QPushButton* playButton_ = nullptr;
     QPushButton* recordButton_ = nullptr;
     yaee::RecordEngine* recordEngine_ = nullptr;
+    yaee::PlaybackEngine* playbackEngine_ = nullptr;
     bool recording_ = false;
     std::size_t recordingStartFrame_ = 0;
     QCheckBox* loopCheckBox_ = nullptr;
-    QDoubleSpinBox* tempoSpinBox_ = nullptr;
     QSpinBox* numeratorSpinBox_ = nullptr;
     QSpinBox* denominatorSpinBox_ = nullptr;
     QComboBox* inputDeviceCombo_ = nullptr;

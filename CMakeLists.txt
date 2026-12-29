@@ -14,6 +14,7 @@ add_library(yaee_core
     src/audio/AudioBuffer.h
     src/audio/AudioDevices.h
     src/audio/RecordEngine.h
+    src/audio/PlaybackEngine.h
     src/audio/EditorEngine.cpp
     src/audio/EditorEngine.h
     src/audio/Mp3File.h
@@ -45,7 +46,7 @@ if(YAEE_ENABLE_AUDIO_DEVICES)
     find_library(PORTAUDIO_LIBRARY NAMES portaudio)
 
     if(PORTAUDIO_INCLUDE_DIR AND PORTAUDIO_LIBRARY)
-        target_sources(yaee_core PRIVATE src/audio/AudioDevices.cpp src/audio/RecordEngine.cpp)
+        target_sources(yaee_core PRIVATE src/audio/AudioDevices.cpp src/audio/RecordEngine.cpp src/audio/PlaybackEngine.cpp)
         target_include_directories(yaee_core PRIVATE ${PORTAUDIO_INCLUDE_DIR})
         target_link_libraries(yaee_core PUBLIC ${PORTAUDIO_LIBRARY})
         target_compile_definitions(yaee_core PUBLIC YAEE_HAS_PORTAUDIO=1)

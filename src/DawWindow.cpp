@@ -6,6 +6,7 @@
 #include "VuMeterWidget.h"
 #include "audio/AudioDevices.h"
 #include "audio/EditorEngine.h"
+#include "audio/PlaybackEngine.h"
 #include "audio/RecordEngine.h"
 
 #include <QAction>
@@ -13,7 +14,6 @@
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
-#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QIcon>
@@ -39,6 +39,8 @@
 #include <algorithm>
 #include <exception>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -110,19 +112,6 @@ DawWindow::DawWindow(QWidget* parent)
 
     loopCheckBox_ = new QCheckBox(tr("Boucle"), central);
     transportLayout->addWidget(loopCheckBox_);
-
-    transportLayout->addWidget(new QLabel(tr("Tempo"), central));
-    tempoSpinBox_ = new QDoubleSpinBox(central);
-    tempoSpinBox_->setRange(40.0, 300.0);
-    tempoSpinBox_->setValue(session_.tempoBpm());
-    tempoSpinBox_->setSuffix(QStringLiteral(" BPM"));
-    connect(tempoSpinBox_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double value) {
-        session_.setTempoBpm(value);
-        for (ClipLane* lane : lanes_) {
-            lane->setFramesPerTick(framesPerTick());
-        }
-    });
-    transportLayout->addWidget(tempoSpinBox_);
 
     numeratorSpinBox_ = new QSpinBox(central);
     numeratorSpinBox_->setRange(1, 16);
@@ -222,6 +211,7 @@ DawWindow::DawWindow(QWidget* parent)
 DawWindow::~DawWindow()
 {
 #ifdef YAEE_HAS_PORTAUDIO
+    delete playbackEngine_;
     delete recordEngine_;
 #endif
 }
@@ -545,7 +535,9 @@ void DawWindow::updateVuMeter()
 
     float level = 0.0F;
 #ifdef YAEE_HAS_PORTAUDIO
-    if (recording_ && recordEngine_ != nullptr) {
+    if (playing_ && playbackEngine_ != nullptr) {
+        level = playbackEngine_->takePeak();
+    } else if (recording_ && recordEngine_ != nullptr) {
         level = recordEngine_->takePeak();
     }
 #endif
@@ -555,16 +547,61 @@ void DawWindow::updateVuMeter()
 void DawWindow::togglePlay()
 {
     if (playing_) {
+        if (playbackEngine_ != nullptr) {
+            playheadFrame_ = playbackEngine_->currentFrame();
+            playbackEngine_->stop();
+            delete playbackEngine_;
+            playbackEngine_ = nullptr;
+        }
         playing_ = false;
         playTimer_->stop();
         playButton_->setText(tr("Lecture"));
         playButton_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
+        refreshPlayhead();
         return;
     }
 
+#ifndef YAEE_HAS_PORTAUDIO
+    QMessageBox::warning(this, tr("Erreur"), tr("Installez PortAudio pour activer la lecture audio."));
+    return;
+#else
     if (playheadFrame_ >= durationFrames()) {
         playheadFrame_ = 0;
     }
+
+    bool anySolo = false;
+    for (const yaee::Track& track : session_.tracks()) {
+        if (track.solo) {
+            anySolo = true;
+            break;
+        }
+    }
+
+    std::vector<yaee::PlaybackClip> clips;
+    for (const yaee::Track& track : session_.tracks()) {
+        if (track.muted || (anySolo && !track.solo)) {
+            continue;
+        }
+        for (const yaee::AudioClip& clip : track.clips) {
+            yaee::PlaybackClip playbackClip;
+            playbackClip.buffer = clip.buffer;
+            playbackClip.startFrame = clip.startFrame;
+            playbackClip.gain = clip.gain * track.volume;
+            playbackClip.pan = track.pan;
+            clips.push_back(std::move(playbackClip));
+        }
+    }
+
+    playbackEngine_ = new yaee::PlaybackEngine();
+    std::string error;
+    if (!playbackEngine_->start(outputDeviceIndex_, session_.sampleRate(), std::move(clips),
+                                playheadFrame_, durationFrames(), loopCheckBox_->isChecked(), &error)) {
+        delete playbackEngine_;
+        playbackEngine_ = nullptr;
+        QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
+        return;
+    }
+#endif
     playing_ = true;
     playTimer_->start();
     playButton_->setText(tr("Pause"));
@@ -573,6 +610,11 @@ void DawWindow::togglePlay()
 
 void DawWindow::stopPlayback()
 {
+    if (playbackEngine_ != nullptr) {
+        playbackEngine_->stop();
+        delete playbackEngine_;
+        playbackEngine_ = nullptr;
+    }
     playing_ = false;
     playTimer_->stop();
     playheadFrame_ = 0;
@@ -583,8 +625,17 @@ void DawWindow::stopPlayback()
 
 void DawWindow::advancePlayhead()
 {
-    const std::size_t step = std::max<std::size_t>(1, session_.sampleRate() / 30U);
-    playheadFrame_ += step;
+    if (playbackEngine_ != nullptr) {
+        playheadFrame_ = playbackEngine_->currentFrame();
+        if (!playbackEngine_->isPlaying()) {
+            stopPlayback();
+            return;
+        }
+    } else {
+        const std::size_t step = std::max<std::size_t>(1, session_.sampleRate() / 30U);
+        playheadFrame_ += step;
+    }
+
     const std::size_t duration = durationFrames();
     if (playheadFrame_ >= duration) {
         if (loopCheckBox_->isChecked()) {

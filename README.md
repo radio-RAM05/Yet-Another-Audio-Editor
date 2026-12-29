@@ -21,7 +21,8 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 - sélection des périphériques d’entrée et de sortie audio via PortAudio ;
 - enregistrement audio depuis l’entrée sélectionnée et création d’un clip ;
 - transport en bas de l’interface avec icônes et VU-mètre vertical à droite ;
-- tempo, signature rythmique, boucle et déplacement visuel de la tête de lecture.
+- lecture audio multitrack via PortAudio avec mixage volume, panoramique, mute et solo ;
+- signature rythmique, boucle et déplacement de la tête de lecture.
 
 L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. L’édition MIDI interactive reste à venir. L’ancien éditeur mono-piste reste accessible depuis le menu **Édition → Ouvrir l’éditeur audio...**.
 
@@ -40,4 +41,4 @@ Si Qt Widgets est absent, CMake configure le projet sans générer la cible de l
 
 ## Utilisation
 
-Dans la fenêtre DAW, importez un fichier WAV ou MP3 via **Fichier → Importer audio**, ajoutez des pistes audio ou MIDI, puis sélectionnez ou déplacez les clips sur la timeline. Les contrôles de mixage se trouvent dans les en-têtes de piste. L’ancien éditeur mono-piste reste disponible via **Édition → Ouvrir l’éditeur audio...**.
+Dans la fenêtre DAW, importez un fichier WAV ou MP3 via **Fichier → Importer audio**, ajoutez des pistes audio ou MIDI, puis sélectionnez ou déplacez les clips sur la timeline. Les contrôles de mixage se trouvent dans les en-têtes de piste. La lecture utilise le périphérique de sortie sélectionné et mixe les pistes non mutées. L’ancien éditeur mono-piste reste disponible via **Édition → Ouvrir l’éditeur audio...**.
