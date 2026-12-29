@@ -16,6 +16,8 @@ add_library(yaee_core
     src/audio/Mp3File.h
     src/audio/WavFile.cpp
     src/audio/WavFile.h
+    src/daw/Session.cpp
+    src/daw/Session.h
 )
 target_include_directories(yaee_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
@@ -51,8 +53,14 @@ if(YAEE_BUILD_GUI)
         set(CMAKE_AUTOMOC ON)
         add_executable(yet-another-audio-editor
             src/main.cpp
+            src/DawWindow.cpp
+            src/DawWindow.h
+            src/ClipLane.cpp
+            src/ClipLane.h
             src/MainWindow.cpp
             src/MainWindow.h
+            src/TimelineRuler.cpp
+            src/TimelineRuler.h
             src/WaveformWidget.cpp
             src/WaveformWidget.h
         )
@@ -67,4 +75,7 @@ if(BUILD_TESTING)
     add_executable(yaee_tests tests/AudioTests.cpp)
     target_link_libraries(yaee_tests PRIVATE yaee_core)
     add_test(NAME yaee_tests COMMAND yaee_tests)
+    add_executable(yaee_session_tests tests/SessionTests.cpp)
+    target_link_libraries(yaee_session_tests PRIVATE yaee_core)
+    add_test(NAME yaee_session_tests COMMAND yaee_session_tests)
 endif()

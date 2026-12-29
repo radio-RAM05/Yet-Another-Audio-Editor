@@ -1,0 +1,421 @@
+#include "DawWindow.h"
+
+#include "ClipLane.h"
+#include "MainWindow.h"
+#include "TimelineRuler.h"
+#include "audio/EditorEngine.h"
+
+#include <QAction>
+#include <QCheckBox>
+#include <QColor>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QKeySequence>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPalette>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QSlider>
+#include <QSpinBox>
+#include <QStatusBar>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QWidget>
+
+#include <algorithm>
+#include <string>
+
+namespace {
+
+constexpr int headerWidth = 240;
+
+QPalette dawPalette()
+{
+    QPalette palette;
+    palette.setColor(QPalette::Window, QColor(35, 35, 35));
+    palette.setColor(QPalette::WindowText, QColor(230, 230, 230));
+    palette.setColor(QPalette::Base, QColor(24, 24, 24));
+    palette.setColor(QPalette::Text, QColor(230, 230, 230));
+    palette.setColor(QPalette::Button, QColor(45, 45, 45));
+    palette.setColor(QPalette::ButtonText, QColor(230, 230, 230));
+    palette.setColor(QPalette::Highlight, QColor(0, 120, 215));
+    palette.setColor(QPalette::HighlightedText, Qt::white);
+    return palette;
+}
+
+}
+
+DawWindow::DawWindow(QWidget* parent)
+    : QMainWindow(parent)
+{
+    setWindowTitle(QStringLiteral("Yet Another Audio Editor — DAW"));
+    resize(1200, 700);
+    setPalette(dawPalette());
+
+    auto* central = new QWidget(this);
+    auto* mainLayout = new QVBoxLayout(central);
+    auto* transportLayout = new QHBoxLayout;
+
+    playButton_ = new QPushButton(tr("Lecture"), central);
+    connect(playButton_, &QPushButton::clicked, this, [this] { togglePlay(); });
+    transportLayout->addWidget(playButton_);
+
+    auto* stopButton = new QPushButton(tr("Stop"), central);
+    connect(stopButton, &QPushButton::clicked, this, [this] { stopPlayback(); });
+    transportLayout->addWidget(stopButton);
+
+    auto* recordButton = new QPushButton(tr("Enregistrer"), central);
+    recordButton->setEnabled(false);
+    recordButton->setToolTip(tr("L’enregistrement audio temps réel sera ajouté dans une prochaine étape."));
+    transportLayout->addWidget(recordButton);
+
+    loopCheckBox_ = new QCheckBox(tr("Boucle"), central);
+    transportLayout->addWidget(loopCheckBox_);
+
+    auto* metronomeBox = new QCheckBox(tr("Métronome"), central);
+    metronomeBox->setEnabled(false);
+    metronomeBox->setToolTip(tr("Le métronome audio sera ajouté dans une prochaine étape."));
+    transportLayout->addWidget(metronomeBox);
+
+    transportLayout->addWidget(new QLabel(tr("Tempo"), central));
+    tempoSpinBox_ = new QDoubleSpinBox(central);
+    tempoSpinBox_->setRange(40.0, 300.0);
+    tempoSpinBox_->setValue(session_.tempoBpm());
+    tempoSpinBox_->setSuffix(QStringLiteral(" BPM"));
+    connect(tempoSpinBox_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double value) {
+        session_.setTempoBpm(value);
+        for (ClipLane* lane : lanes_) {
+            lane->setFramesPerTick(framesPerTick());
+        }
+    });
+    transportLayout->addWidget(tempoSpinBox_);
+
+    numeratorSpinBox_ = new QSpinBox(central);
+    numeratorSpinBox_->setRange(1, 16);
+    numeratorSpinBox_->setValue(session_.timeSignatureNumerator());
+    denominatorSpinBox_ = new QSpinBox(central);
+    denominatorSpinBox_->setRange(1, 16);
+    denominatorSpinBox_->setValue(session_.timeSignatureDenominator());
+    const auto updateTimeSignature = [this] {
+        session_.setTimeSignature(numeratorSpinBox_->value(), denominatorSpinBox_->value());
+    };
+    connect(numeratorSpinBox_, QOverload<int>::of(&QSpinBox::valueChanged), this, updateTimeSignature);
+    connect(denominatorSpinBox_, QOverload<int>::of(&QSpinBox::valueChanged), this, updateTimeSignature);
+    transportLayout->addWidget(numeratorSpinBox_);
+    transportLayout->addWidget(new QLabel(QStringLiteral("/"), central));
+    transportLayout->addWidget(denominatorSpinBox_);
+    transportLayout->addStretch();
+    mainLayout->addLayout(transportLayout);
+
+    auto* rulerRow = new QHBoxLayout;
+    auto* rulerSpacer = new QWidget(central);
+    rulerSpacer->setFixedWidth(headerWidth);
+    ruler_ = new TimelineRuler(central);
+    rulerRow->addWidget(rulerSpacer);
+    rulerRow->addWidget(ruler_, 1);
+    mainLayout->addLayout(rulerRow);
+
+    auto* scrollArea = new QScrollArea(central);
+    scrollArea->setWidgetResizable(true);
+    auto* tracksContainer = new QWidget(scrollArea);
+    tracksLayout_ = new QVBoxLayout(tracksContainer);
+    scrollArea->setWidget(tracksContainer);
+    mainLayout->addWidget(scrollArea, 1);
+    setCentralWidget(central);
+
+    playTimer_ = new QTimer(this);
+    playTimer_->setInterval(30);
+    connect(playTimer_, &QTimer::timeout, this, [this] { advancePlayhead(); });
+
+    QMenu* fileMenu = menuBar()->addMenu(tr("&Fichier"));
+    QAction* importAction = fileMenu->addAction(tr("&Importer audio..."));
+    importAction->setShortcut(QKeySequence::Open);
+    connect(importAction, &QAction::triggered, this, [this] { importAudio(); });
+
+    QAction* addAudioAction = fileMenu->addAction(tr("Ajouter une &piste audio"));
+    connect(addAudioAction, &QAction::triggered, this, [this] { addAudioTrack(); });
+
+    QAction* addMidiAction = fileMenu->addAction(tr("Ajouter une piste &MIDI"));
+    connect(addMidiAction, &QAction::triggered, this, [this] { addMidiTrack(); });
+
+    fileMenu->addSeparator();
+    QAction* quitAction = fileMenu->addAction(tr("&Quitter"));
+    quitAction->setShortcut(QKeySequence::Quit);
+    connect(quitAction, &QAction::triggered, this, &QWidget::close);
+
+    QMenu* editMenu = menuBar()->addMenu(tr("&Édition"));
+    QAction* legacyEditorAction = editMenu->addAction(tr("Ouvrir l’&éditeur audio..."));
+    connect(legacyEditorAction, &QAction::triggered, this, [this] { openLegacyEditor(); });
+
+    session_.addAudioTrack(QStringLiteral("Piste 1").toStdString());
+    session_.addAudioTrack(QStringLiteral("Piste 2").toStdString());
+    rebuildTracks();
+    statusBar()->showMessage(tr("Importez un fichier audio pour créer un clip."));
+}
+
+void DawWindow::importAudio()
+{
+    QString selectedFilter;
+    const QString path = QFileDialog::getOpenFileName(this,
+                                                      tr("Importer un fichier audio"),
+                                                      QString(),
+                                                      tr("Fichiers audio (*.wav *.mp3);;Fichiers WAV (*.wav);;Fichiers MP3 (*.mp3)"),
+                                                      &selectedFilter);
+    if (path.isEmpty()) {
+        return;
+    }
+
+    const bool wavExtension = path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+    const bool mp3Extension = path.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive);
+    const bool mp3 = mp3Extension
+        || (!wavExtension && selectedFilter.contains(QStringLiteral("MP3"), Qt::CaseInsensitive));
+
+    yaee::EditorEngine engine;
+    std::string error;
+    const bool loaded = mp3
+        ? engine.loadMp3(path.toStdString(), &error)
+        : engine.loadWav(path.toStdString(), &error);
+    if (!loaded) {
+        QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
+        return;
+    }
+
+    std::uint64_t trackId = selectedTrackId_;
+    yaee::Track* selectedTrack = session_.track(trackId);
+    if (selectedTrack == nullptr || selectedTrack->type != yaee::TrackType::Audio) {
+        trackId = 0;
+        for (const yaee::Track& track : session_.tracks()) {
+            if (track.type == yaee::TrackType::Audio) {
+                trackId = track.id;
+                break;
+            }
+        }
+        if (trackId == 0) {
+            trackId = session_.addAudioTrack("Piste audio");
+        }
+    }
+
+    yaee::AudioClip clip;
+    clip.name = QFileInfo(path).fileName().toStdString();
+    clip.startFrame = playheadFrame_;
+    clip.buffer = engine.buffer();
+    if (session_.addClip(trackId, clip) == 0) {
+        QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter le clip à cette piste."));
+        return;
+    }
+
+    selectedTrackId_ = trackId;
+    rebuildTracks();
+    statusBar()->showMessage(tr("Clip importé."));
+}
+
+void DawWindow::addAudioTrack()
+{
+    session_.addAudioTrack("Piste audio");
+    rebuildTracks();
+}
+
+void DawWindow::addMidiTrack()
+{
+    session_.addMidiTrack("Piste MIDI");
+    rebuildTracks();
+}
+
+void DawWindow::removeTrack(std::uint64_t trackId)
+{
+    if (!session_.removeTrack(trackId)) {
+        return;
+    }
+    if (selectedTrackId_ == trackId) {
+        selectedTrackId_ = 0;
+        selectedClipId_ = 0;
+    }
+    rebuildTracks();
+}
+
+void DawWindow::openLegacyEditor()
+{
+    auto* editor = new MainWindow;
+    editor->setAttribute(Qt::WA_DeleteOnClose);
+    editor->show();
+}
+
+void DawWindow::rebuildTracks()
+{
+    while (tracksLayout_->count() > 0) {
+        QLayoutItem* item = tracksLayout_->takeAt(0);
+        if (item->widget() != nullptr) {
+            item->widget()->hide();
+            item->widget()->deleteLater();
+        }
+        delete item;
+    }
+    lanes_.clear();
+
+    ruler_->setDurationFrames(durationFrames());
+    ruler_->setSampleRate(session_.sampleRate());
+    ruler_->setPlayheadFrame(playheadFrame_);
+
+    for (yaee::Track& track : session_.tracks()) {
+        auto* row = new QWidget;
+        auto* rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(0, 0, 0, 0);
+
+        auto* header = new QWidget(row);
+        header->setFixedWidth(headerWidth);
+        auto* headerLayout = new QVBoxLayout(header);
+        headerLayout->addWidget(new QLabel(QString::fromStdString(track.name), header));
+        headerLayout->addWidget(new QLabel(track.type == yaee::TrackType::Audio ? tr("Audio") : tr("MIDI"), header));
+
+        auto* toggleLayout = new QHBoxLayout;
+        auto* muteBox = new QCheckBox(tr("Muet"), header);
+        muteBox->setChecked(track.muted);
+        auto* soloBox = new QCheckBox(tr("Solo"), header);
+        soloBox->setChecked(track.solo);
+        toggleLayout->addWidget(muteBox);
+        toggleLayout->addWidget(soloBox);
+        headerLayout->addLayout(toggleLayout);
+
+        auto* volumeSlider = new QSlider(Qt::Horizontal, header);
+        volumeSlider->setRange(0, 200);
+        volumeSlider->setValue(static_cast<int>(track.volume * 100.0F));
+        volumeSlider->setToolTip(tr("Volume"));
+        headerLayout->addWidget(new QLabel(tr("Volume"), header));
+        headerLayout->addWidget(volumeSlider);
+
+        auto* panSlider = new QSlider(Qt::Horizontal, header);
+        panSlider->setRange(-100, 100);
+        panSlider->setValue(static_cast<int>(track.pan * 100.0F));
+        panSlider->setToolTip(tr("Panoramique"));
+        headerLayout->addWidget(new QLabel(tr("Panoramique"), header));
+        headerLayout->addWidget(panSlider);
+
+        auto* removeButton = new QPushButton(tr("Supprimer"), header);
+        headerLayout->addWidget(removeButton);
+        rowLayout->addWidget(header);
+
+        auto* lane = new ClipLane(row);
+        rowLayout->addWidget(lane, 1);
+        tracksLayout_->addWidget(row);
+        lanes_.push_back(lane);
+
+        lane->setTrack(&track);
+        lane->setDurationFrames(durationFrames());
+        lane->setFramesPerTick(framesPerTick());
+        lane->setPlayheadFrame(playheadFrame_);
+
+        const std::uint64_t trackId = track.id;
+        connect(muteBox, &QCheckBox::toggled, this, [this, trackId](bool checked) {
+            if (yaee::Track* target = session_.track(trackId)) {
+                target->muted = checked;
+            }
+        });
+        connect(soloBox, &QCheckBox::toggled, this, [this, trackId](bool checked) {
+            if (yaee::Track* target = session_.track(trackId)) {
+                target->solo = checked;
+            }
+        });
+        connect(volumeSlider, &QSlider::valueChanged, this, [this, trackId](int value) {
+            if (yaee::Track* target = session_.track(trackId)) {
+                target->volume = value / 100.0F;
+            }
+        });
+        connect(panSlider, &QSlider::valueChanged, this, [this, trackId](int value) {
+            if (yaee::Track* target = session_.track(trackId)) {
+                target->pan = value / 100.0F;
+            }
+        });
+        connect(removeButton, &QPushButton::clicked, this, [this, trackId] { removeTrack(trackId); });
+        connect(lane, &ClipLane::clipSelected, this, [this](quint64 trackId, quint64 clipId) {
+            selectedTrackId_ = trackId;
+            selectedClipId_ = clipId;
+            statusBar()->showMessage(clipId == 0 ? tr("Aucune sélection") : tr("Clip sélectionné"));
+        });
+        connect(lane, &ClipLane::clipMoved, this, [this](quint64 trackId, quint64 clipId, quint64 startFrame) {
+            yaee::Track* track = session_.track(trackId);
+            if (track == nullptr) {
+                return;
+            }
+            for (yaee::AudioClip& clip : track->clips) {
+                if (clip.id == clipId) {
+                    clip.startFrame = static_cast<std::size_t>(startFrame);
+                    break;
+                }
+            }
+            const std::size_t duration = durationFrames();
+            ruler_->setDurationFrames(duration);
+            for (ClipLane* lane : lanes_) {
+                lane->setDurationFrames(duration);
+            }
+            statusBar()->showMessage(tr("Clip déplacé."));
+        });
+    }
+    tracksLayout_->addStretch();
+}
+
+void DawWindow::togglePlay()
+{
+    if (playing_) {
+        playing_ = false;
+        playTimer_->stop();
+        playButton_->setText(tr("Lecture"));
+        return;
+    }
+
+    if (playheadFrame_ >= durationFrames()) {
+        playheadFrame_ = 0;
+    }
+    playing_ = true;
+    playTimer_->start();
+    playButton_->setText(tr("Pause"));
+}
+
+void DawWindow::stopPlayback()
+{
+    playing_ = false;
+    playTimer_->stop();
+    playheadFrame_ = 0;
+    playButton_->setText(tr("Lecture"));
+    refreshPlayhead();
+}
+
+void DawWindow::advancePlayhead()
+{
+    const std::size_t step = std::max<std::size_t>(1, session_.sampleRate() / 30U);
+    playheadFrame_ += step;
+    const std::size_t duration = durationFrames();
+    if (playheadFrame_ >= duration) {
+        if (loopCheckBox_->isChecked()) {
+            playheadFrame_ %= duration;
+        } else {
+            stopPlayback();
+            return;
+        }
+    }
+    refreshPlayhead();
+}
+
+void DawWindow::refreshPlayhead()
+{
+    ruler_->setPlayheadFrame(playheadFrame_);
+    for (ClipLane* lane : lanes_) {
+        lane->setPlayheadFrame(playheadFrame_);
+    }
+}
+
+std::size_t DawWindow::durationFrames() const
+{
+    const std::size_t minimum = static_cast<std::size_t>(session_.sampleRate()) * 60U;
+    return std::max(minimum, session_.contentDurationFrames());
+}
+
+double DawWindow::framesPerTick() const
+{
+    return static_cast<double>(session_.sampleRate()) * 60.0
+        / (session_.tempoBpm() * static_cast<double>(session_.ticksPerQuarterNote()));
+}

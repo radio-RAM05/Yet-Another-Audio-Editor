@@ -2,16 +2,25 @@
 
 Alternative desktop clean-room à un éditeur audio propriétaire, sans code de Cool Edit Pro 2.
 
-## Fonctionnalités du MVP
+## Fonctionnalités audio
 
 - import et export WAV PCM 16 bits, mono ou multicanal ;
 - import et export MP3 mono ou stéréo via libmpg123 et libmp3lame ;
 - affichage de la forme d’onde ;
 - sélection à la souris, coupe, copie, collage et annulation/rétablissement ;
-- fondu entrant, fondu sortant et normalisation ;
-- cœur audio C++17 autonome, interface desktop Qt 6 ou Qt 5.
+- fondu entrant, fondu sortant et normalisation.
 
 L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à la compilation.
+
+## Fondation DAW
+
+- interface sombre multitrack avec timeline et transport ;
+- pistes audio et MIDI, clips audio et notes MIDI dans le modèle de session ;
+- import WAV/MP3 dans une piste, sélection et déplacement des clips à la souris ;
+- contrôles de volume, panoramique, mute et solo par piste ;
+- tempo, signature rythmique, boucle et déplacement visuel de la tête de lecture.
+
+L’enregistrement audio temps réel, le métronome sonore et l’édition MIDI interactive seront ajoutés dans les étapes suivantes. L’ancien éditeur mono-piste reste accessible depuis le menu **Édition → Ouvrir l’éditeur audio...**.
 
 ## Compilation et tests
 
@@ -24,8 +33,8 @@ ctest --test-dir build --output-on-failure
 ./build/yet-another-audio-editor
 ```
 
-Si Qt Widgets est absent, CMake configure le projet sans générer la cible de l’interface graphique. Si mpg123 ou LAME est absent, le support MP3 est désactivé. Dans les deux cas, le cœur audio et ses tests restent compilables.
+Si Qt Widgets est absent, CMake configure le projet sans générer la cible de l’interface graphique. Si mpg123 ou LAME est absent, le support MP3 est désactivé. Dans les deux cas, le cœur audio, le modèle de session et leurs tests restent compilables.
 
 ## Utilisation
 
-Ouvrez un fichier WAV ou MP3, tracez une sélection sur la forme d’onde, puis utilisez les menus Édition et Effets. À l’enregistrement, choisissez le format WAV ou MP3. Les opérations de coupe, collage, fondu et normalisation peuvent être annulées avec Ctrl+Z.
+Dans la fenêtre DAW, importez un fichier WAV ou MP3 via **Fichier → Importer audio**, ajoutez des pistes audio ou MIDI, puis sélectionnez ou déplacez les clips sur la timeline. Les contrôles de mixage se trouvent dans les en-têtes de piste. L’ancien éditeur mono-piste reste disponible via **Édition → Ouvrir l’éditeur audio...**.

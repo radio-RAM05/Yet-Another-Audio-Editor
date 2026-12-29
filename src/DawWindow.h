@@ -1,0 +1,55 @@
+#pragma once
+
+#include "daw/Session.h"
+
+#include <QMainWindow>
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+class ClipLane;
+class QCheckBox;
+class QDoubleSpinBox;
+class QPushButton;
+class QSpinBox;
+class QTimer;
+class QVBoxLayout;
+class TimelineRuler;
+
+class DawWindow : public QMainWindow
+{
+    Q_OBJECT
+
+public:
+    explicit DawWindow(QWidget* parent = nullptr);
+
+private:
+    void importAudio();
+    void addAudioTrack();
+    void addMidiTrack();
+    void removeTrack(std::uint64_t trackId);
+    void openLegacyEditor();
+    void rebuildTracks();
+    void togglePlay();
+    void stopPlayback();
+    void advancePlayhead();
+    void refreshPlayhead();
+    std::size_t durationFrames() const;
+    double framesPerTick() const;
+
+    yaee::Session session_;
+    TimelineRuler* ruler_ = nullptr;
+    QVBoxLayout* tracksLayout_ = nullptr;
+    std::vector<ClipLane*> lanes_;
+    QTimer* playTimer_ = nullptr;
+    QPushButton* playButton_ = nullptr;
+    QCheckBox* loopCheckBox_ = nullptr;
+    QDoubleSpinBox* tempoSpinBox_ = nullptr;
+    QSpinBox* numeratorSpinBox_ = nullptr;
+    QSpinBox* denominatorSpinBox_ = nullptr;
+    std::size_t playheadFrame_ = 0;
+    bool playing_ = false;
+    std::uint64_t selectedTrackId_ = 0;
+    std::uint64_t selectedClipId_ = 0;
+};
