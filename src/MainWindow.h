@@ -1,11 +1,37 @@
 #pragma once
 
+#include "audio/EditorEngine.h"
+
 #include <QMainWindow>
+
+class QAction;
+class QLabel;
+class WaveformWidget;
 
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
 
 public:
-    explicit MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(QWidget* parent = nullptr);
+
+private:
+    void openFile();
+    void saveFile();
+    void refresh();
+    void updateActions();
+
+    yaee::EditorEngine engine_;
+    WaveformWidget* waveform_ = nullptr;
+    QLabel* infoLabel_ = nullptr;
+    QAction* saveAction_ = nullptr;
+    QAction* cutAction_ = nullptr;
+    QAction* copyAction_ = nullptr;
+    QAction* pasteAction_ = nullptr;
+    QAction* undoAction_ = nullptr;
+    QAction* redoAction_ = nullptr;
+    QAction* selectAllAction_ = nullptr;
+    QAction* fadeInAction_ = nullptr;
+    QAction* fadeOutAction_ = nullptr;
+    QAction* normalizeAction_ = nullptr;
 };
