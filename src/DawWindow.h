@@ -16,6 +16,7 @@ class QPushButton;
 class QSpinBox;
 class QTimer;
 class QVBoxLayout;
+class RecordEngine;
 class TimelineRuler;
 
 class DawWindow : public QMainWindow
@@ -24,6 +25,7 @@ class DawWindow : public QMainWindow
 
 public:
     explicit DawWindow(QWidget* parent = nullptr);
+    ~DawWindow() override;
 
 private:
     void importAudio();
@@ -34,6 +36,7 @@ private:
     void populateAudioDevices();
     void rebuildTracks();
     void togglePlay();
+    void toggleRecording();
     void stopPlayback();
     void advancePlayhead();
     void refreshPlayhead();
@@ -46,6 +49,10 @@ private:
     std::vector<ClipLane*> lanes_;
     QTimer* playTimer_ = nullptr;
     QPushButton* playButton_ = nullptr;
+    QPushButton* recordButton_ = nullptr;
+    RecordEngine* recordEngine_ = nullptr;
+    bool recording_ = false;
+    std::size_t recordingStartFrame_ = 0;
     QCheckBox* loopCheckBox_ = nullptr;
     QDoubleSpinBox* tempoSpinBox_ = nullptr;
     QSpinBox* numeratorSpinBox_ = nullptr;

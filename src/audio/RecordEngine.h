@@ -1,0 +1,41 @@
+#pragma once
+
+#include "AudioBuffer.h"
+
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <vector>
+
+struct PaStream;
+
+namespace yaee {
+
+struct RecordState
+{
+    std::mutex mutex;
+    std::vector<float> samples;
+    std::uint32_t sampleRate = 0;
+    std::uint16_t channels = 0;
+    bool running = false;
+};
+
+class RecordEngine
+{
+public:
+    RecordEngine() = default;
+    ~RecordEngine();
+
+    RecordEngine(const RecordEngine&) = delete;
+    RecordEngine& operator=(const RecordEngine&) = delete;
+
+    bool start(int deviceIndex, std::uint32_t sampleRate, std::uint16_t channels, std::string* error = nullptr);
+    bool stop(AudioBuffer* buffer, std::string* error = nullptr);
+    bool isRecording() const;
+
+private:
+    mutable RecordState state_;
+    PaStream* stream_ = nullptr;
+};
+
+}

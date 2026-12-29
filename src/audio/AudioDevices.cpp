@@ -60,6 +60,11 @@ int defaultDevice(bool input)
 
 }
 
+void AudioDevices::initialize()
+{
+    initializePortAudio();
+}
+
 std::vector<AudioDeviceInfo> AudioDevices::inputs()
 {
     return devices(true);

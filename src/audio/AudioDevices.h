@@ -14,6 +14,7 @@ struct AudioDeviceInfo
 class AudioDevices
 {
 public:
+    static void initialize();
     static std::vector<AudioDeviceInfo> inputs();
     static std::vector<AudioDeviceInfo> outputs();
     static int defaultInput();

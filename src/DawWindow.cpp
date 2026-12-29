@@ -5,6 +5,7 @@
 #include "TimelineRuler.h"
 #include "audio/AudioDevices.h"
 #include "audio/EditorEngine.h"
+#include "audio/RecordEngine.h"
 
 #include <QAction>
 #include <QApplication>
@@ -74,10 +75,16 @@ DawWindow::DawWindow(QWidget* parent)
     connect(stopButton, &QPushButton::clicked, this, [this] { stopPlayback(); });
     transportLayout->addWidget(stopButton);
 
-    auto* recordButton = new QPushButton(tr("Enregistrer"), central);
-    recordButton->setEnabled(false);
-    recordButton->setToolTip(tr("L’enregistrement audio temps réel sera ajouté dans une prochaine étape."));
-    transportLayout->addWidget(recordButton);
+    recordButton_ = new QPushButton(tr("Enregistrer"), central);
+#ifdef YAEE_HAS_PORTAUDIO
+    recordEngine_ = new RecordEngine();
+#endif
+    recordButton_->setEnabled(recordEngine_ != nullptr);
+    recordButton_->setToolTip(recordEngine_ != nullptr
+        ? tr("Démarrer ou arrêter l’enregistrement audio.")
+        : tr("Installez PortAudio pour activer l’enregistrement."));
+    connect(recordButton_, &QPushButton::clicked, this, [this] { toggleRecording(); });
+    transportLayout->addWidget(recordButton_);
 
     loopCheckBox_ = new QCheckBox(tr("Boucle"), central);
     transportLayout->addWidget(loopCheckBox_);
@@ -183,6 +190,13 @@ DawWindow::DawWindow(QWidget* parent)
     session_.addAudioTrack(QStringLiteral("Piste 2").toStdString());
     rebuildTracks();
     statusBar()->showMessage(tr("Importez un fichier audio pour créer un clip."));
+}
+
+DawWindow::~DawWindow()
+{
+#ifdef YAEE_HAS_PORTAUDIO
+    delete recordEngine_;
+#endif
 }
 
 void DawWindow::populateAudioDevices()
@@ -426,6 +440,72 @@ void DawWindow::rebuildTracks()
         });
     }
     tracksLayout_->addStretch();
+}
+
+void DawWindow::toggleRecording()
+{
+    if (recordEngine_ == nullptr) {
+        return;
+    }
+#ifdef YAEE_HAS_PORTAUDIO
+    if (recording_) {
+        yaee::AudioBuffer buffer;
+        std::string error;
+        if (!recordEngine_->stop(&buffer, &error)) {
+            QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
+            return;
+        }
+        recording_ = false;
+        recordButton_->setText(tr("Enregistrer"));
+        if (buffer.isEmpty()) {
+            statusBar()->showMessage(tr("Aucun audio enregistré."));
+            return;
+        }
+
+        std::uint64_t trackId = selectedTrackId_;
+        yaee::Track* selectedTrack = session_.track(trackId);
+        if (selectedTrack == nullptr || selectedTrack->type != yaee::TrackType::Audio) {
+            trackId = 0;
+            for (const yaee::Track& track : session_.tracks()) {
+                if (track.type == yaee::TrackType::Audio) {
+                    trackId = track.id;
+                    break;
+                }
+            }
+            if (trackId == 0) {
+                trackId = session_.addAudioTrack("Piste audio");
+            }
+        }
+
+        yaee::AudioClip clip;
+        clip.name = "Enregistrement";
+        clip.startFrame = recordingStartFrame_;
+        clip.buffer = buffer;
+        if (session_.addClip(trackId, clip) == 0) {
+            QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter l’enregistrement à cette piste."));
+            return;
+        }
+        selectedTrackId_ = trackId;
+        rebuildTracks();
+        statusBar()->showMessage(tr("Enregistrement ajouté comme clip."));
+        return;
+    }
+
+    std::string error;
+    bool started = recordEngine_->start(inputDeviceIndex_, session_.sampleRate(), 2, &error);
+    if (!started) {
+        error.clear();
+        started = recordEngine_->start(inputDeviceIndex_, session_.sampleRate(), 1, &error);
+    }
+    if (!started) {
+        QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
+        return;
+    }
+    recording_ = true;
+    recordingStartFrame_ = playheadFrame_;
+    recordButton_->setText(tr("Arrêter"));
+    statusBar()->showMessage(tr("Enregistrement en cours..."));
+#endif
 }
 
 void DawWindow::togglePlay()
