@@ -242,16 +242,22 @@ void Mp3File::save(const std::string& path, const AudioBuffer& buffer)
 
     for (std::size_t start = 0; start < buffer.frameCount(); start += chunkFrames) {
         const std::size_t count = std::min(chunkFrames, buffer.frameCount() - start);
-        std::vector<short> pcm(count * channels);
-        for (std::size_t index = 0; index < pcm.size(); ++index) {
-            pcm[index] = toPcm16(buffer.samples()[start * channels + index]);
+        std::vector<short> left(count);
+        std::vector<short> right(channels == 2 ? count : 0);
+        for (std::size_t index = 0; index < count; ++index) {
+            left[index] = toPcm16(buffer.samples()[(start + index) * channels]);
+            if (channels == 2) {
+                right[index] = toPcm16(buffer.samples()[(start + index) * channels + 1]);
+            }
         }
 
         std::vector<std::uint8_t> chunk(
             static_cast<std::size_t>(std::ceil(1.25 * static_cast<double>(count * channels) + 7200.0)));
-        const int result = lame_encode_buffer_interleaved(
+        const short* rightData = channels == 2 ? right.data() : left.data();
+        const int result = lame_encode_buffer(
             lame,
-            pcm.data(),
+            left.data(),
+            rightData,
             static_cast<int>(count),
             chunk.data(),
             static_cast<int>(chunk.size()));

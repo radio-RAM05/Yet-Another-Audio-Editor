@@ -179,6 +179,31 @@ void testMp3RoundTrip()
         expect(std::isfinite(sample), "The decoded MP3 samples must be finite.");
     }
 }
+
+void testMp3StereoRoundTrip()
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "yaee-stereo-roundtrip.mp3";
+    AudioBuffer original(44100, 2, std::vector<float>(4410 * 2));
+    for (std::size_t index = 0; index < original.frameCount(); ++index) {
+        const float phase = 6.28318530717958647692F * 440.0F * static_cast<float>(index) / 44100.0F;
+        original.setSample(index, 0, 0.4F * std::sin(phase));
+        original.setSample(index, 1, 0.3F * std::cos(phase));
+    }
+
+    EditorEngine engine;
+    engine.setBuffer(original);
+    std::string error;
+    expect(engine.saveMp3(path.string(), &error), error);
+    expect(engine.loadMp3(path.string(), &error), error);
+    std::filesystem::remove(path);
+
+    expect(engine.buffer().sampleRate() == 44100, "Unexpected stereo MP3 sample rate.");
+    expect(engine.buffer().channels() == 2, "Unexpected stereo MP3 channel count.");
+    expect(!engine.buffer().isEmpty(), "The decoded stereo MP3 buffer must not be empty.");
+    for (const float sample : engine.buffer().samples()) {
+        expect(std::isfinite(sample), "The decoded stereo MP3 samples must be finite.");
+    }
+}
 #endif
 
 void testLoadError()
@@ -203,6 +228,7 @@ int main()
         {"LoadError", testLoadError},
 #ifdef YAEE_HAS_MP3
         {"Mp3RoundTrip", testMp3RoundTrip},
+        {"Mp3StereoRoundTrip", testMp3StereoRoundTrip},
 #endif
     };
 
