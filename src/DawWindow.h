@@ -21,6 +21,7 @@ namespace yaee {
 class RecordEngine;
 }
 class TimelineRuler;
+class VuMeterWidget;
 
 class DawWindow : public QMainWindow
 {
@@ -43,11 +44,14 @@ private:
     void stopPlayback();
     void advancePlayhead();
     void refreshPlayhead();
+    void updateVuMeter();
     std::size_t durationFrames() const;
     double framesPerTick() const;
 
     yaee::Session session_;
     TimelineRuler* ruler_ = nullptr;
+    VuMeterWidget* vuMeter_ = nullptr;
+    QTimer* meterTimer_ = nullptr;
     QVBoxLayout* tracksLayout_ = nullptr;
     std::vector<ClipLane*> lanes_;
     QTimer* playTimer_ = nullptr;

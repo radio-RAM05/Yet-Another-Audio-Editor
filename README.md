@@ -20,9 +20,10 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 - contrôles de volume, panoramique, mute et solo par piste ;
 - sélection des périphériques d’entrée et de sortie audio via PortAudio ;
 - enregistrement audio depuis l’entrée sélectionnée et création d’un clip ;
+- transport en bas de l’interface avec icônes et VU-mètre vertical à droite ;
 - tempo, signature rythmique, boucle et déplacement visuel de la tête de lecture.
 
-L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. Le métronome sonore et l’édition MIDI interactive restent à venir. L’ancien éditeur mono-piste reste accessible depuis le menu **Édition → Ouvrir l’éditeur audio...**.
+L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. L’édition MIDI interactive reste à venir. L’ancien éditeur mono-piste reste accessible depuis le menu **Édition → Ouvrir l’éditeur audio...**.
 
 ## Compilation et tests
 

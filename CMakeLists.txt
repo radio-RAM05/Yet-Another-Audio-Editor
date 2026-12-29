@@ -78,6 +78,8 @@ if(YAEE_BUILD_GUI)
             src/MainWindow.h
             src/TimelineRuler.cpp
             src/TimelineRuler.h
+            src/VuMeterWidget.cpp
+            src/VuMeterWidget.h
             src/WaveformWidget.cpp
             src/WaveformWidget.h
         )

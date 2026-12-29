@@ -4,6 +4,8 @@
 
 #include <portaudio.h>
 
+#include <algorithm>
+#include <cmath>
 #include <exception>
 #include <utility>
 
@@ -29,9 +31,11 @@ int recordCallback(const void* input, void*, unsigned long frameCount,
         for (std::uint16_t channel = 0; channel < state->channels; ++channel) {
             const std::size_t index = static_cast<std::size_t>(frame) * state->channels + channel;
             const short value = samples[index];
-            state->samples.push_back(value < 0
+            const float sample = value < 0
                 ? static_cast<float>(value) / 32768.0F
-                : static_cast<float>(value) / 32767.0F);
+                : static_cast<float>(value) / 32767.0F;
+            state->samples.push_back(sample);
+            state->peak = std::max(state->peak, std::abs(sample));
         }
     }
     return paContinue;
@@ -102,6 +106,7 @@ bool RecordEngine::start(int deviceIndex, std::uint32_t sampleRate, std::uint16_
         state_.sampleRate = sampleRate;
         state_.channels = channels;
         state_.running = true;
+        state_.peak = 0.0F;
     }
 
     PaStreamParameters inputParameters{};
@@ -176,6 +181,14 @@ bool RecordEngine::stop(AudioBuffer* buffer, std::string* error)
         state_.samples.clear();
     }
     return true;
+}
+
+float RecordEngine::takePeak()
+{
+    std::lock_guard<std::mutex> lock(state_.mutex);
+    const float peak = state_.peak;
+    state_.peak = 0.0F;
+    return peak;
 }
 
 bool RecordEngine::isRecording() const

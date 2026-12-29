@@ -3,6 +3,7 @@
 #include "ClipLane.h"
 #include "MainWindow.h"
 #include "TimelineRuler.h"
+#include "VuMeterWidget.h"
 #include "audio/AudioDevices.h"
 #include "audio/EditorEngine.h"
 #include "audio/RecordEngine.h"
@@ -15,6 +16,7 @@
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QIcon>
 #include <QKeySequence>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -22,11 +24,14 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPalette>
+#include <QPainter>
+#include <QPixmap>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QStyle>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
@@ -53,6 +58,18 @@ QPalette dawPalette()
     return palette;
 }
 
+QIcon recordIcon()
+{
+    QPixmap pixmap(16, 16);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(220, 50, 50));
+    painter.drawEllipse(2, 2, 12, 12);
+    return QIcon(pixmap);
+}
+
 }
 
 DawWindow::DawWindow(QWidget* parent)
@@ -64,18 +81,23 @@ DawWindow::DawWindow(QWidget* parent)
     QApplication::setPalette(dawPalette());
 
     auto* central = new QWidget(this);
-    auto* mainLayout = new QVBoxLayout(central);
+    auto* outerLayout = new QHBoxLayout(central);
+    auto* mainLayout = new QVBoxLayout;
+    outerLayout->addLayout(mainLayout, 1);
     auto* transportLayout = new QHBoxLayout;
 
     playButton_ = new QPushButton(tr("Lecture"), central);
+    playButton_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
     connect(playButton_, &QPushButton::clicked, this, [this] { togglePlay(); });
     transportLayout->addWidget(playButton_);
 
     auto* stopButton = new QPushButton(tr("Stop"), central);
+    stopButton->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
     connect(stopButton, &QPushButton::clicked, this, [this] { stopPlayback(); });
     transportLayout->addWidget(stopButton);
 
     recordButton_ = new QPushButton(tr("Enregistrer"), central);
+    recordButton_->setIcon(recordIcon());
 #ifdef YAEE_HAS_PORTAUDIO
     recordEngine_ = new yaee::RecordEngine();
 #endif
@@ -88,11 +110,6 @@ DawWindow::DawWindow(QWidget* parent)
 
     loopCheckBox_ = new QCheckBox(tr("Boucle"), central);
     transportLayout->addWidget(loopCheckBox_);
-
-    auto* metronomeBox = new QCheckBox(tr("Métronome"), central);
-    metronomeBox->setEnabled(false);
-    metronomeBox->setToolTip(tr("Le métronome audio sera ajouté dans une prochaine étape."));
-    transportLayout->addWidget(metronomeBox);
 
     transportLayout->addWidget(new QLabel(tr("Tempo"), central));
     tempoSpinBox_ = new QDoubleSpinBox(central);
@@ -122,7 +139,6 @@ DawWindow::DawWindow(QWidget* parent)
     transportLayout->addWidget(new QLabel(QStringLiteral("/"), central));
     transportLayout->addWidget(denominatorSpinBox_);
     transportLayout->addStretch();
-    mainLayout->addLayout(transportLayout);
 
     auto* ioLayout = new QHBoxLayout;
     ioLayout->addWidget(new QLabel(tr("Entrée"), central));
@@ -148,6 +164,17 @@ DawWindow::DawWindow(QWidget* parent)
     tracksLayout_ = new QVBoxLayout(tracksContainer);
     scrollArea->setWidget(tracksContainer);
     mainLayout->addWidget(scrollArea, 1);
+    mainLayout->addLayout(transportLayout);
+
+    vuMeter_ = new VuMeterWidget(central);
+    vuMeter_->setFixedWidth(42);
+    outerLayout->addWidget(vuMeter_);
+
+    meterTimer_ = new QTimer(this);
+    meterTimer_->setInterval(50);
+    connect(meterTimer_, &QTimer::timeout, this, [this] { updateVuMeter(); });
+    meterTimer_->start();
+
     setCentralWidget(central);
 
     playTimer_ = new QTimer(this);
@@ -457,6 +484,7 @@ void DawWindow::toggleRecording()
         }
         recording_ = false;
         recordButton_->setText(tr("Enregistrer"));
+        recordButton_->setIcon(recordIcon());
         if (buffer.isEmpty()) {
             statusBar()->showMessage(tr("Aucun audio enregistré."));
             return;
@@ -504,8 +532,24 @@ void DawWindow::toggleRecording()
     recording_ = true;
     recordingStartFrame_ = playheadFrame_;
     recordButton_->setText(tr("Arrêter"));
+    recordButton_->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
     statusBar()->showMessage(tr("Enregistrement en cours..."));
 #endif
+}
+
+void DawWindow::updateVuMeter()
+{
+    if (vuMeter_ == nullptr) {
+        return;
+    }
+
+    float level = 0.0F;
+#ifdef YAEE_HAS_PORTAUDIO
+    if (recording_ && recordEngine_ != nullptr) {
+        level = recordEngine_->takePeak();
+    }
+#endif
+    vuMeter_->setLevel(level);
 }
 
 void DawWindow::togglePlay()
@@ -514,6 +558,7 @@ void DawWindow::togglePlay()
         playing_ = false;
         playTimer_->stop();
         playButton_->setText(tr("Lecture"));
+        playButton_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
         return;
     }
 
@@ -523,6 +568,7 @@ void DawWindow::togglePlay()
     playing_ = true;
     playTimer_->start();
     playButton_->setText(tr("Pause"));
+    playButton_->setIcon(style()->standardIcon(QStyle::SP_MediaPause));
 }
 
 void DawWindow::stopPlayback()
@@ -531,6 +577,7 @@ void DawWindow::stopPlayback()
     playTimer_->stop();
     playheadFrame_ = 0;
     playButton_->setText(tr("Lecture"));
+    playButton_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
     refreshPlayhead();
 }
 
