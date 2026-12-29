@@ -10,6 +10,7 @@
 
 class ClipLane;
 class QCheckBox;
+class QComboBox;
 class QDoubleSpinBox;
 class QPushButton;
 class QSpinBox;
@@ -30,6 +31,7 @@ private:
     void addMidiTrack();
     void removeTrack(std::uint64_t trackId);
     void openLegacyEditor();
+    void populateAudioDevices();
     void rebuildTracks();
     void togglePlay();
     void stopPlayback();
@@ -48,6 +50,10 @@ private:
     QDoubleSpinBox* tempoSpinBox_ = nullptr;
     QSpinBox* numeratorSpinBox_ = nullptr;
     QSpinBox* denominatorSpinBox_ = nullptr;
+    QComboBox* inputDeviceCombo_ = nullptr;
+    QComboBox* outputDeviceCombo_ = nullptr;
+    int inputDeviceIndex_ = -1;
+    int outputDeviceIndex_ = -1;
     std::size_t playheadFrame_ = 0;
     bool playing_ = false;
     std::uint64_t selectedTrackId_ = 0;

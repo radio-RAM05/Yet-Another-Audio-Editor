@@ -22,7 +22,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake build-essential qt6-base-dev libmpg123-dev libmp3lame-dev xvfb xauth
+          sudo apt-get install -y cmake build-essential qt6-base-dev libmpg123-dev libmp3lame-dev portaudio19-dev xvfb xauth
       - name: Configure
         run: cmake -S . -B build -DYAEE_BUILD_GUI=ON -DYAEE_ENABLE_MP3=ON -DBUILD_TESTING=ON
       - name: Build

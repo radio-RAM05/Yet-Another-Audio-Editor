@@ -18,13 +18,14 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 - pistes audio et MIDI, clips audio et notes MIDI dans le modèle de session ;
 - import WAV/MP3 dans une piste, sélection et déplacement des clips à la souris ;
 - contrôles de volume, panoramique, mute et solo par piste ;
+- sélection des périphériques d’entrée et de sortie audio via PortAudio ;
 - tempo, signature rythmique, boucle et déplacement visuel de la tête de lecture.
 
 L’enregistrement audio temps réel, le métronome sonore et l’édition MIDI interactive seront ajoutés dans les étapes suivantes. L’ancien éditeur mono-piste reste accessible depuis le menu **Édition → Ouvrir l’éditeur audio...**.
 
 ## Compilation et tests
 
-Prérequis : CMake 3.16 ou supérieur et compilateur C++17. Qt 6 ou Qt 5 est nécessaire uniquement pour l’interface graphique. Pour MP3, installez les en-têtes et bibliothèques de libmpg123 et libmp3lame, par exemple `libmpg123-dev` et `libmp3lame-dev` sous Debian/Ubuntu.
+Prérequis : CMake 3.16 ou supérieur et compilateur C++17. Qt 6 ou Qt 5 est nécessaire uniquement pour l’interface graphique. Pour MP3, installez les en-têtes et bibliothèques de libmpg123 et libmp3lame, par exemple `libmpg123-dev` et `libmp3lame-dev` sous Debian/Ubuntu. Pour la sélection des périphériques audio, installez PortAudio, par exemple `portaudio19-dev` sous Debian/Ubuntu ou `mingw-w64-ucrt-x86_64-portaudio` sous MSYS2.
 
 ```sh
 cmake -S . -B build -DYAEE_BUILD_GUI=ON -DYAEE_ENABLE_MP3=ON -DBUILD_TESTING=ON
@@ -33,7 +34,7 @@ ctest --test-dir build --output-on-failure
 ./build/yet-another-audio-editor
 ```
 
-Si Qt Widgets est absent, CMake configure le projet sans générer la cible de l’interface graphique. Si mpg123 ou LAME est absent, le support MP3 est désactivé. Dans les deux cas, le cœur audio, le modèle de session et leurs tests restent compilables.
+Si Qt Widgets est absent, CMake configure le projet sans générer la cible de l’interface graphique. Si mpg123 ou LAME est absent, le support MP3 est désactivé. Si PortAudio est absent, la sélection des périphériques audio est désactivée. Dans tous les cas, le cœur audio, le modèle de session et leurs tests restent compilables.
 
 ## Utilisation
 

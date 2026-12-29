@@ -8,6 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 
+class QPainter;
+
 class ClipLane : public QWidget
 {
     Q_OBJECT
@@ -33,6 +35,7 @@ protected:
 private:
     std::size_t frameAt(int x) const;
     int xForFrame(std::size_t frame) const;
+    void paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start);
     std::uint64_t clipAt(std::size_t frame) const;
     const yaee::AudioClip* findClip(std::uint64_t clipId) const;
 

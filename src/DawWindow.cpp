@@ -3,11 +3,14 @@
 #include "ClipLane.h"
 #include "MainWindow.h"
 #include "TimelineRuler.h"
+#include "audio/AudioDevices.h"
 #include "audio/EditorEngine.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -28,6 +31,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <exception>
 #include <string>
 
 namespace {
@@ -56,6 +60,7 @@ DawWindow::DawWindow(QWidget* parent)
     setWindowTitle(QStringLiteral("Yet Another Audio Editor — DAW"));
     resize(1200, 700);
     setPalette(dawPalette());
+    QApplication::setPalette(dawPalette());
 
     auto* central = new QWidget(this);
     auto* mainLayout = new QVBoxLayout(central);
@@ -112,6 +117,16 @@ DawWindow::DawWindow(QWidget* parent)
     transportLayout->addStretch();
     mainLayout->addLayout(transportLayout);
 
+    auto* ioLayout = new QHBoxLayout;
+    ioLayout->addWidget(new QLabel(tr("Entrée"), central));
+    inputDeviceCombo_ = new QComboBox(central);
+    ioLayout->addWidget(inputDeviceCombo_, 1);
+    ioLayout->addWidget(new QLabel(tr("Sortie"), central));
+    outputDeviceCombo_ = new QComboBox(central);
+    ioLayout->addWidget(outputDeviceCombo_, 1);
+    mainLayout->addLayout(ioLayout);
+    populateAudioDevices();
+
     auto* rulerRow = new QHBoxLayout;
     auto* rulerSpacer = new QWidget(central);
     rulerSpacer->setFixedWidth(headerWidth);
@@ -152,10 +167,65 @@ DawWindow::DawWindow(QWidget* parent)
     QAction* legacyEditorAction = editMenu->addAction(tr("Ouvrir l’&éditeur audio..."));
     connect(legacyEditorAction, &QAction::triggered, this, [this] { openLegacyEditor(); });
 
+    const QString menuStyle = QStringLiteral(
+        "QMenuBar { background-color: #232323; color: #e6e6e6; }"
+        "QMenuBar::item { background-color: #232323; color: #e6e6e6; }"
+        "QMenuBar::item:selected { background-color: #0078d7; color: #ffffff; }"
+        "QMenu { background-color: #232323; color: #e6e6e6; }"
+        "QMenu::item { background-color: #232323; color: #e6e6e6; }"
+        "QMenu::item:selected { background-color: #0078d7; color: #ffffff; }");
+    QApplication::setStyleSheet(menuStyle);
+    menuBar()->setPalette(dawPalette());
+    fileMenu->setPalette(dawPalette());
+    editMenu->setPalette(dawPalette());
+
     session_.addAudioTrack(QStringLiteral("Piste 1").toStdString());
     session_.addAudioTrack(QStringLiteral("Piste 2").toStdString());
     rebuildTracks();
     statusBar()->showMessage(tr("Importez un fichier audio pour créer un clip."));
+}
+
+void DawWindow::populateAudioDevices()
+{
+    inputDeviceCombo_->addItem(tr("Périphérique par défaut"), -1);
+    outputDeviceCombo_->addItem(tr("Périphérique par défaut"), -1);
+
+#ifdef YAEE_HAS_PORTAUDIO
+    try {
+        const int defaultInput = yaee::AudioDevices::defaultInput();
+        const int defaultOutput = yaee::AudioDevices::defaultOutput();
+        for (const yaee::AudioDeviceInfo& device : yaee::AudioDevices::inputs()) {
+            const int row = inputDeviceCombo_->count();
+            inputDeviceCombo_->addItem(QString::fromStdString(device.name), device.index);
+            if (device.index == defaultInput) {
+                inputDeviceCombo_->setCurrentIndex(row);
+            }
+        }
+        for (const yaee::AudioDeviceInfo& device : yaee::AudioDevices::outputs()) {
+            const int row = outputDeviceCombo_->count();
+            outputDeviceCombo_->addItem(QString::fromStdString(device.name), device.index);
+            if (device.index == defaultOutput) {
+                outputDeviceCombo_->setCurrentIndex(row);
+            }
+        }
+    } catch (const std::exception& exception) {
+        statusBar()->showMessage(QString::fromStdString(exception.what()));
+    }
+#else
+    inputDeviceCombo_->setEnabled(false);
+    outputDeviceCombo_->setEnabled(false);
+    inputDeviceCombo_->setToolTip(tr("Installez PortAudio pour activer la sélection des périphériques."));
+    outputDeviceCombo_->setToolTip(tr("Installez PortAudio pour activer la sélection des périphériques."));
+#endif
+
+    connect(inputDeviceCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
+        inputDeviceIndex_ = inputDeviceCombo_->itemData(index).toInt();
+    });
+    connect(outputDeviceCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
+        outputDeviceIndex_ = outputDeviceCombo_->itemData(index).toInt();
+    });
+    inputDeviceIndex_ = inputDeviceCombo_->itemData(inputDeviceCombo_->currentIndex()).toInt();
+    outputDeviceIndex_ = outputDeviceCombo_->itemData(outputDeviceCombo_->currentIndex()).toInt();
 }
 
 void DawWindow::importAudio()

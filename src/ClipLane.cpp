@@ -63,18 +63,7 @@ void ClipLane::paintEvent(QPaintEvent* event)
     if (track_->type == yaee::TrackType::Audio) {
         for (const yaee::AudioClip& clip : track_->clips) {
             const std::size_t start = dragging_ && clip.id == draggedClipId_ ? dragStartFrame_ : clip.startFrame;
-            const int startX = xForFrame(start);
-            const int endX = xForFrame(start + clip.buffer.frameCount());
-            QRect clipRect(startX, 6, std::max(1, endX - startX), height() - 12);
-            const QColor color = clip.id == selectedClipId_ ? QColor(0, 120, 215) : QColor(70, 130, 180);
-            painter.fillRect(clipRect, color);
-            painter.setPen(QColor(160, 200, 240));
-            painter.drawRect(clipRect);
-            if (clipRect.width() > 40) {
-                painter.drawText(clipRect.adjusted(4, 0, -4, 0),
-                                 Qt::AlignLeft | Qt::AlignVCenter,
-                                 QString::fromStdString(clip.name));
-            }
+            paintAudioClip(painter, clip, start);
         }
     } else {
         for (const yaee::MidiNote& note : track_->notes) {
@@ -91,6 +80,56 @@ void ClipLane::paintEvent(QPaintEvent* event)
     const int playheadX = xForFrame(playheadFrame_);
     painter.setPen(QColor(240, 80, 80));
     painter.drawLine(playheadX, 0, playheadX, height());
+}
+
+void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start)
+{
+    const int startX = xForFrame(start);
+    const int endX = xForFrame(start + clip.buffer.frameCount());
+    const int clipWidth = std::max(1, endX - startX);
+    QRect clipRect(startX, 6, clipWidth, height() - 12);
+    const bool selected = clip.id == selectedClipId_;
+    painter.fillRect(clipRect, selected ? QColor(0, 120, 215) : QColor(70, 130, 180));
+
+    if (!clip.buffer.isEmpty() && clipRect.height() > 1) {
+        painter.setPen(QColor(230, 240, 255));
+        const std::size_t frameCount = clip.buffer.frameCount();
+        for (int x = startX; x < startX + clipWidth && x < width(); ++x) {
+            if (x < 0) {
+                continue;
+            }
+            const double startRatio = static_cast<double>(x - startX) / clipWidth;
+            const double endRatio = static_cast<double>(x + 1 - startX) / clipWidth;
+            std::size_t sourceStart = static_cast<std::size_t>(startRatio * frameCount);
+            std::size_t sourceEnd = static_cast<std::size_t>(std::ceil(endRatio * frameCount));
+            sourceStart = std::min(sourceStart, frameCount - 1);
+            sourceEnd = std::max(sourceStart + 1, std::min(sourceEnd, frameCount));
+
+            float minimum = 1.0F;
+            float maximum = -1.0F;
+            for (std::size_t frame = sourceStart; frame < sourceEnd; ++frame) {
+                for (std::uint16_t channel = 0; channel < clip.buffer.channels(); ++channel) {
+                    const float value = std::clamp(clip.buffer.sample(frame, channel) * clip.gain, -1.0F, 1.0F);
+                    minimum = std::min(minimum, value);
+                    maximum = std::max(maximum, value);
+                }
+            }
+
+            const auto toY = [&clipRect](float value) {
+                return clipRect.y() + static_cast<int>((1.0F - (value + 1.0F) * 0.5F) * (clipRect.height() - 1));
+            };
+            painter.drawLine(x, toY(maximum), x, toY(minimum));
+        }
+    }
+
+    painter.setPen(QColor(160, 200, 240));
+    painter.drawRect(clipRect);
+    if (clipRect.width() > 40) {
+        painter.setPen(QColor(255, 255, 255));
+        painter.drawText(clipRect.adjusted(4, 0, -4, 0),
+                         Qt::AlignLeft | Qt::AlignVCenter,
+                         QString::fromStdString(clip.name));
+    }
 }
 
 void ClipLane::mousePressEvent(QMouseEvent* event)
