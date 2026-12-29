@@ -22,10 +22,20 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake build-essential qt6-base-dev libmpg123-dev libmp3lame-dev
+          sudo apt-get install -y cmake build-essential qt6-base-dev libmpg123-dev libmp3lame-dev xvfb xauth
       - name: Configure
         run: cmake -S . -B build -DYAEE_BUILD_GUI=ON -DYAEE_ENABLE_MP3=ON -DBUILD_TESTING=ON
       - name: Build
         run: cmake --build build --parallel 2
+      - name: Smoke test GUI
+        run: |
+          timeout 15s xvfb-run -a sh -eu -c '
+            ./build/yet-another-audio-editor &
+            pid=$!
+            sleep 3
+            kill -0 "$pid"
+            kill "$pid"
+            wait "$pid" || test "$?" -eq 143
+          '
       - name: Test
         run: ctest --test-dir build --output-on-failure
