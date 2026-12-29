@@ -77,7 +77,7 @@ DawWindow::DawWindow(QWidget* parent)
 
     recordButton_ = new QPushButton(tr("Enregistrer"), central);
 #ifdef YAEE_HAS_PORTAUDIO
-    recordEngine_ = new RecordEngine();
+    recordEngine_ = new yaee::RecordEngine();
 #endif
     recordButton_->setEnabled(recordEngine_ != nullptr);
     recordButton_->setToolTip(recordEngine_ != nullptr

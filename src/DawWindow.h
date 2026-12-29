@@ -16,7 +16,10 @@ class QPushButton;
 class QSpinBox;
 class QTimer;
 class QVBoxLayout;
+
+namespace yaee {
 class RecordEngine;
+}
 class TimelineRuler;
 
 class DawWindow : public QMainWindow
@@ -50,7 +53,7 @@ private:
     QTimer* playTimer_ = nullptr;
     QPushButton* playButton_ = nullptr;
     QPushButton* recordButton_ = nullptr;
-    RecordEngine* recordEngine_ = nullptr;
+    yaee::RecordEngine* recordEngine_ = nullptr;
     bool recording_ = false;
     std::size_t recordingStartFrame_ = 0;
     QCheckBox* loopCheckBox_ = nullptr;
