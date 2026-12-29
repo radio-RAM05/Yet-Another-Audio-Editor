@@ -248,7 +248,7 @@ void Mp3File::save(const std::string& path, const AudioBuffer& buffer)
         }
 
         std::vector<std::uint8_t> chunk(
-            static_cast<std::size_t>(1.25 * static_cast<double>(count * channels) + 7200.0));
+            static_cast<std::size_t>(std::ceil(1.25 * static_cast<double>(count * channels) + 7200.0)));
         const int result = lame_encode_buffer_interleaved(
             lame,
             pcm.data(),
@@ -256,7 +256,8 @@ void Mp3File::save(const std::string& path, const AudioBuffer& buffer)
             chunk.data(),
             static_cast<int>(chunk.size()));
         if (result < 0) {
-            throw std::runtime_error("Unable to encode an MP3 data chunk.");
+            throw std::runtime_error("Unable to encode an MP3 data chunk (LAME error "
+                                     + std::to_string(result) + ").");
         }
         encoded.insert(encoded.end(), chunk.begin(), chunk.begin() + result);
     }
@@ -264,7 +265,8 @@ void Mp3File::save(const std::string& path, const AudioBuffer& buffer)
     std::array<std::uint8_t, 7200> tail{};
     const int tailSize = lame_encode_flush(lame, tail.data(), static_cast<int>(tail.size()));
     if (tailSize < 0) {
-        throw std::runtime_error("Unable to flush the MP3 encoder.");
+        throw std::runtime_error("Unable to flush the MP3 encoder (LAME error "
+                                 + std::to_string(tailSize) + ").");
     }
     encoded.insert(encoded.end(), tail.begin(), tail.begin() + tailSize);
 
