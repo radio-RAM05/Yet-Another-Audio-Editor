@@ -120,16 +120,26 @@ MainWindow::MainWindow(QWidget* parent)
 
 void MainWindow::openFile()
 {
+    QString selectedFilter;
     const QString path = QFileDialog::getOpenFileName(this,
-                                                      tr("Ouvrir un fichier WAV"),
+                                                      tr("Ouvrir un fichier audio"),
                                                       QString(),
-                                                      tr("Fichiers WAV (*.wav)"));
+                                                      tr("Fichiers audio (*.wav *.mp3);;Fichiers WAV (*.wav);;Fichiers MP3 (*.mp3)"),
+                                                      &selectedFilter);
     if (path.isEmpty()) {
         return;
     }
 
+    const bool wavExtension = path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+    const bool mp3Extension = path.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive);
+    const bool mp3 = mp3Extension
+        || (!wavExtension && selectedFilter.contains(QStringLiteral("MP3"), Qt::CaseInsensitive));
+
     std::string error;
-    if (!engine_.loadWav(path.toStdString(), &error)) {
+    const bool loaded = mp3
+        ? engine_.loadMp3(path.toStdString(), &error)
+        : engine_.loadWav(path.toStdString(), &error);
+    if (!loaded) {
         QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
         return;
     }
@@ -142,16 +152,29 @@ void MainWindow::saveFile()
         return;
     }
 
-    const QString path = QFileDialog::getSaveFileName(this,
-                                                      tr("Enregistrer le fichier WAV"),
-                                                      QString(),
-                                                      tr("Fichiers WAV (*.wav)"));
+    QString selectedFilter;
+    QString path = QFileDialog::getSaveFileName(this,
+                                                tr("Enregistrer le fichier audio"),
+                                                QString(),
+                                                tr("Fichiers WAV (*.wav);;Fichiers MP3 (*.mp3)"),
+                                                &selectedFilter);
     if (path.isEmpty()) {
         return;
     }
 
+    const bool wavExtension = path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+    const bool mp3Extension = path.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive);
+    const bool mp3 = mp3Extension
+        || (!wavExtension && selectedFilter.contains(QStringLiteral("MP3"), Qt::CaseInsensitive));
+    if (!wavExtension && !mp3Extension) {
+        path += mp3 ? QStringLiteral(".mp3") : QStringLiteral(".wav");
+    }
+
     std::string error;
-    if (!engine_.saveWav(path.toStdString(), &error)) {
+    const bool saved = mp3
+        ? engine_.saveMp3(path.toStdString(), &error)
+        : engine_.saveWav(path.toStdString(), &error);
+    if (!saved) {
         QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
     }
 }
