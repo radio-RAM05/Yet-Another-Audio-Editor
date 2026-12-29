@@ -174,7 +174,7 @@ DawWindow::DawWindow(QWidget* parent)
         "QMenu { background-color: #232323; color: #e6e6e6; }"
         "QMenu::item { background-color: #232323; color: #e6e6e6; }"
         "QMenu::item:selected { background-color: #0078d7; color: #ffffff; }");
-    QApplication::setStyleSheet(menuStyle);
+    qApp->setStyleSheet(menuStyle);
     menuBar()->setPalette(dawPalette());
     fileMenu->setPalette(dawPalette());
     editMenu->setPalette(dawPalette());
