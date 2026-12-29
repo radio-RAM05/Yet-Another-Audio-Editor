@@ -7,8 +7,6 @@
 #include <string>
 #include <vector>
 
-struct PaStream;
-
 namespace yaee {
 
 struct RecordState
@@ -35,7 +33,7 @@ public:
 
 private:
     mutable RecordState state_;
-    PaStream* stream_ = nullptr;
+    void* stream_ = nullptr;
 };
 
 }

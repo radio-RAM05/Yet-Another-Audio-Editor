@@ -159,8 +159,9 @@ bool RecordEngine::stop(AudioBuffer* buffer, std::string* error)
         state_.running = false;
     }
 
-    const PaError stopResult = Pa_StopStream(stream_);
-    const PaError closeResult = Pa_CloseStream(stream_);
+    PaStream* stream = static_cast<PaStream*>(stream_);
+    const PaError stopResult = Pa_StopStream(stream);
+    const PaError closeResult = Pa_CloseStream(stream);
     stream_ = nullptr;
     if (stopResult != paNoError || closeResult != paNoError) {
         if (error != nullptr) {
