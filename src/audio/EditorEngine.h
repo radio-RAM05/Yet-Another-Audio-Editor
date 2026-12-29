@@ -14,6 +14,8 @@ class EditorEngine
 public:
     bool loadWav(const std::string& path, std::string* error = nullptr);
     bool saveWav(const std::string& path, std::string* error = nullptr) const;
+    bool loadMp3(const std::string& path, std::string* error = nullptr);
+    bool saveMp3(const std::string& path, std::string* error = nullptr) const;
 
     void setBuffer(AudioBuffer buffer);
     const AudioBuffer& buffer() const;

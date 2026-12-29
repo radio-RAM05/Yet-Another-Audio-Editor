@@ -1,5 +1,6 @@
 #include "EditorEngine.h"
 
+#include "Mp3File.h"
 #include "WavFile.h"
 
 #include <algorithm>
@@ -39,6 +40,54 @@ bool EditorEngine::saveWav(const std::string& path, std::string* error) const
         }
         return false;
     }
+}
+
+bool EditorEngine::loadMp3(const std::string& path, std::string* error)
+{
+#ifdef YAEE_HAS_MP3
+    try {
+        setBuffer(Mp3File::load(path));
+        if (error != nullptr) {
+            error->clear();
+        }
+        return true;
+    } catch (const std::exception& exception) {
+        if (error != nullptr) {
+            *error = exception.what();
+        }
+        return false;
+    }
+#else
+    static_cast<void>(path);
+    if (error != nullptr) {
+        *error = "MP3 support is not compiled in.";
+    }
+    return false;
+#endif
+}
+
+bool EditorEngine::saveMp3(const std::string& path, std::string* error) const
+{
+#ifdef YAEE_HAS_MP3
+    try {
+        Mp3File::save(path, buffer_);
+        if (error != nullptr) {
+            error->clear();
+        }
+        return true;
+    } catch (const std::exception& exception) {
+        if (error != nullptr) {
+            *error = exception.what();
+        }
+        return false;
+    }
+#else
+    static_cast<void>(path);
+    if (error != nullptr) {
+        *error = "MP3 support is not compiled in.";
+    }
+    return false;
+#endif
 }
 
 void EditorEngine::setBuffer(AudioBuffer buffer)
