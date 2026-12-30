@@ -5,6 +5,7 @@
 #include <QMainWindow>
 
 class QAction;
+class QDoubleSpinBox;
 class QLabel;
 class WaveformWidget;
 
@@ -24,19 +25,20 @@ public:
     void redo();
     bool canUndo() const;
     bool canRedo() const;
+    void openFile();
+    void saveFile();
 
 signals:
     void historyChanged();
 
 private:
-    void openFile();
-    void saveFile();
     void refresh();
     void updateActions();
 
     yaee::EditorEngine engine_;
     WaveformWidget* waveform_ = nullptr;
     QLabel* infoLabel_ = nullptr;
+    QAction* openAction_ = nullptr;
     QAction* saveAction_ = nullptr;
     QAction* cutAction_ = nullptr;
     QAction* copyAction_ = nullptr;
@@ -47,6 +49,6 @@ private:
     QAction* fadeInAction_ = nullptr;
     QAction* fadeOutAction_ = nullptr;
     QAction* normalizeAction_ = nullptr;
-    QAction* quitAction_ = nullptr;
+    QDoubleSpinBox* normalizationSpinBox_ = nullptr;
     bool dirty_ = false;
 };

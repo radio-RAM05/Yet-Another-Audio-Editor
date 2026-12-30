@@ -104,19 +104,20 @@ DawWindow::DawWindow(QWidget* parent)
     auto* outerLayout = new QHBoxLayout(central);
     auto* mainLayout = new QVBoxLayout;
     outerLayout->addLayout(mainLayout, 1);
-    auto* transportLayout = new QHBoxLayout;
+    auto* transportWidget = new QWidget(this);
+    auto* transportLayout = new QHBoxLayout(transportWidget);
 
-    playButton_ = new QPushButton(tr("Lecture"), central);
+    playButton_ = new QPushButton(tr("Lecture"), transportWidget);
     playButton_->setIcon(style()->standardIcon(QStyle::SP_MediaPlay));
     connect(playButton_, &QPushButton::clicked, this, [this] { togglePlay(); });
     transportLayout->addWidget(playButton_);
 
-    auto* stopButton = new QPushButton(tr("Stop"), central);
+    auto* stopButton = new QPushButton(tr("Stop"), transportWidget);
     stopButton->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
     connect(stopButton, &QPushButton::clicked, this, [this] { stopPlayback(); });
     transportLayout->addWidget(stopButton);
 
-    recordButton_ = new QPushButton(tr("Enregistrer"), central);
+    recordButton_ = new QPushButton(tr("Enregistrer"), transportWidget);
     recordButton_->setIcon(recordIcon());
 #ifdef YAEE_HAS_PORTAUDIO
     recordEngine_ = new yaee::RecordEngine();
@@ -171,12 +172,12 @@ DawWindow::DawWindow(QWidget* parent)
     connect(viewModeAction_, &QAction::triggered, this, [this] { toggleViewMode(); });
     addAction(viewModeAction_);
 
-    loopCheckBox_ = new QCheckBox(tr("Boucle"), central);
+    loopCheckBox_ = new QCheckBox(tr("Boucle"), transportWidget);
     transportLayout->addWidget(loopCheckBox_);
 
     const int transportControlsWidth = transportLayout->sizeHint().width();
     transportLayout->addStretch(1);
-    timeCounter_ = new QLabel(QStringLiteral("00:00.000"), central);
+    timeCounter_ = new QLabel(QStringLiteral("00:00.000"), transportWidget);
     QFont counterFont = timeCounter_->font();
     counterFont.setPointSize(20);
     counterFont.setBold(true);
@@ -185,7 +186,7 @@ DawWindow::DawWindow(QWidget* parent)
     timeCounter_->setMinimumWidth(220);
     transportLayout->addWidget(timeCounter_, 0, Qt::AlignCenter);
     transportLayout->addStretch(1);
-    auto* counterRightSpacer = new QWidget(central);
+    auto* counterRightSpacer = new QWidget(transportWidget);
     counterRightSpacer->setFixedWidth(transportControlsWidth);
     transportLayout->addWidget(counterRightSpacer);
 
@@ -206,11 +207,10 @@ DawWindow::DawWindow(QWidget* parent)
     tracksLayout_ = new QVBoxLayout(tracksContainer);
     scrollArea->setWidget(tracksContainer);
     mainLayout->addWidget(scrollArea, 1);
-    mainLayout->addLayout(transportLayout);
 
-    vuMeter_ = new VuMeterWidget(central);
+    vuMeter_ = new VuMeterWidget(transportWidget);
     vuMeter_->setFixedWidth(42);
-    outerLayout->addWidget(vuMeter_);
+    transportLayout->addWidget(vuMeter_);
 
     meterTimer_ = new QTimer(this);
     meterTimer_->setInterval(50);
@@ -222,9 +222,17 @@ DawWindow::DawWindow(QWidget* parent)
     viewStack_->addWidget(multiTrackView_);
     singleTrackView_ = new MainWindow(viewStack_);
     singleTrackView_->setEmbedded(true);
-    connect(singleTrackView_, &MainWindow::historyChanged, this, [this] { updateUndoActions(); });
+    connect(singleTrackView_, &MainWindow::historyChanged, this, [this] {
+        updateUndoActions();
+        updateSaveActions();
+    });
     viewStack_->addWidget(singleTrackView_);
-    setCentralWidget(viewStack_);
+    auto* windowCentral = new QWidget(this);
+    auto* windowLayout = new QVBoxLayout(windowCentral);
+    windowLayout->setContentsMargins(0, 0, 0, 0);
+    windowLayout->addWidget(viewStack_, 1);
+    windowLayout->addWidget(transportWidget);
+    setCentralWidget(windowCentral);
 
     playTimer_ = new QTimer(this);
     playTimer_->setInterval(30);
@@ -343,8 +351,9 @@ DawWindow::DawWindow(QWidget* parent)
     viewStack_->setCurrentWidget(singleTrackView_);
     viewModeAction_->setChecked(true);
     viewModeAction_->setText(tr("Vue multipiste"));
-    importAction_->setEnabled(false);
+    importAction_->setEnabled(importWatcher_ == nullptr);
     updateUndoActions();
+    updateSaveActions();
     statusBar()->showMessage(tr("Ouvrez un fichier audio en vue monopiste."));
 }
 
@@ -377,6 +386,10 @@ void DawWindow::initializeAudioDevices()
 
 void DawWindow::importAudio()
 {
+    if (viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
+        singleTrackView_->openFile();
+        return;
+    }
     if (importWatcher_ != nullptr) {
         statusBar()->showMessage(tr("Import en cours..."));
         return;
@@ -606,8 +619,9 @@ void DawWindow::toggleViewMode()
         viewStack_->setCurrentWidget(singleTrackView_);
         viewModeAction_->setChecked(true);
         viewModeAction_->setText(tr("Vue multipiste"));
-        importAction_->setEnabled(false);
+        importAction_->setEnabled(importWatcher_ == nullptr);
         updateUndoActions();
+        updateSaveActions();
         statusBar()->showMessage(tr("Vue monopiste."));
         return;
     }
@@ -776,14 +790,22 @@ void DawWindow::loadSettings()
 
 void DawWindow::updateSaveActions()
 {
+    const bool singleTrack = viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_;
     if (saveClipAction_ != nullptr) {
-        saveClipAction_->setEnabled(selectedClipId_ != 0);
+        saveClipAction_->setEnabled(singleTrack ? (singleTrackView_ != nullptr && singleTrackView_->hasBuffer())
+                                                : selectedClipId_ != 0);
     }
     if (saveMixAction_ != nullptr) {
-        saveMixAction_->setEnabled(session_.contentDurationFrames() > 0);
+        saveMixAction_->setEnabled(!singleTrack && session_.contentDurationFrames() > 0);
     }
     if (saveSelectionAction_ != nullptr) {
-        saveSelectionAction_->setEnabled(hasSelection_);
+        saveSelectionAction_->setEnabled(!singleTrack && hasSelection_);
+    }
+    if (splitClipAction_ != nullptr) {
+        splitClipAction_->setEnabled(!singleTrack && selectedClipId_ != 0);
+    }
+    if (deleteClipAction_ != nullptr) {
+        deleteClipAction_->setEnabled(!singleTrack && selectedClipId_ != 0);
     }
 }
 
@@ -912,6 +934,10 @@ void DawWindow::saveAudio(yaee::AudioBuffer buffer, const QString& suggestedName
 
 void DawWindow::saveClip()
 {
+    if (viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
+        singleTrackView_->saveFile();
+        return;
+    }
     const yaee::Track* track = session_.track(selectedTrackId_);
     if (track == nullptr) {
         return;

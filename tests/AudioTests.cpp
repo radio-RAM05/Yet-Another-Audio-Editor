@@ -187,9 +187,15 @@ void testFadeAndNormalize()
     expectNear(engine.buffer().sample(3, 0), 0.0F);
 
     engine.setBuffer(mono({0.25F, -0.5F}));
-    engine.normalize();
+    engine.normalize(0.0F);
     expectNear(engine.buffer().sample(0, 0), 0.5F);
     expectNear(engine.buffer().sample(1, 0), -1.0F);
+
+    engine.setBuffer(mono({0.25F, -0.5F}));
+    engine.normalize();
+    const float defaultTarget = std::pow(10.0F, -3.0F / 20.0F);
+    expectNear(engine.buffer().sample(0, 0), 0.5F * defaultTarget);
+    expectNear(engine.buffer().sample(1, 0), -defaultTarget);
 }
 
 void testSelectionEffects()
@@ -197,7 +203,7 @@ void testSelectionEffects()
     EditorEngine engine;
     engine.setBuffer(mono({0.5F, 0.5F, 0.5F, 0.5F}));
     engine.setSelection(1, 3);
-    engine.normalize();
+    engine.normalize(0.0F);
 
     expectNear(engine.buffer().sample(0, 0), 0.5F);
     expectNear(engine.buffer().sample(1, 0), 1.0F);

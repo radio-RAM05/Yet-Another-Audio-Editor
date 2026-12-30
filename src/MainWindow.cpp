@@ -3,6 +3,7 @@
 #include "WaveformWidget.h"
 
 #include <QAction>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QKeySequence>
 #include <QLabel>
@@ -10,6 +11,7 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QVBoxLayout>
+#include <QToolBar>
 #include <QWidget>
 
 #include <cstddef>
@@ -29,22 +31,18 @@ MainWindow::MainWindow(QWidget* parent)
     layout->addWidget(infoLabel_);
     setCentralWidget(central);
 
-    QMenu* fileMenu = menuBar()->addMenu(tr("&Fichier"));
-    QAction* openAction = fileMenu->addAction(tr("&Ouvrir..."));
-    openAction->setShortcut(QKeySequence::Open);
-    connect(openAction, &QAction::triggered, this, [this] { openFile(); });
+    auto* toolBar = addToolBar(tr("Édition"));
+    toolBar->setMovable(false);
+    openAction_ = toolBar->addAction(tr("&Ouvrir..."));
+    openAction_->setShortcut(QKeySequence::Open);
+    connect(openAction_, &QAction::triggered, this, [this] { openFile(); });
 
-    saveAction_ = fileMenu->addAction(tr("&Enregistrer..."));
+    saveAction_ = toolBar->addAction(tr("&Enregistrer..."));
     saveAction_->setShortcut(QKeySequence::Save);
     connect(saveAction_, &QAction::triggered, this, [this] { saveFile(); });
+    toolBar->addSeparator();
 
-    fileMenu->addSeparator();
-    quitAction_ = fileMenu->addAction(tr("&Quitter"));
-    quitAction_->setShortcut(QKeySequence::Quit);
-    connect(quitAction_, &QAction::triggered, this, &QWidget::close);
-
-    QMenu* editMenu = menuBar()->addMenu(tr("&Édition"));
-    cutAction_ = editMenu->addAction(tr("Co&uper"));
+    cutAction_ = toolBar->addAction(tr("Co&uper"));
     cutAction_->setShortcut(QKeySequence::Cut);
     connect(cutAction_, &QAction::triggered, this, [this] {
         engine_.cut();
@@ -52,14 +50,14 @@ MainWindow::MainWindow(QWidget* parent)
         refresh();
     });
 
-    copyAction_ = editMenu->addAction(tr("Cop&ier"));
+    copyAction_ = toolBar->addAction(tr("Cop&ier"));
     copyAction_->setShortcut(QKeySequence::Copy);
     connect(copyAction_, &QAction::triggered, this, [this] {
         engine_.copy();
         updateActions();
     });
 
-    pasteAction_ = editMenu->addAction(tr("Col&ler"));
+    pasteAction_ = toolBar->addAction(tr("Col&ler"));
     pasteAction_->setShortcut(QKeySequence::Paste);
     connect(pasteAction_, &QAction::triggered, this, [this] {
         engine_.paste();
@@ -67,17 +65,17 @@ MainWindow::MainWindow(QWidget* parent)
         refresh();
     });
 
-    editMenu->addSeparator();
-    undoAction_ = editMenu->addAction(tr("Ann&uler"));
+    toolBar->addSeparator();
+    undoAction_ = toolBar->addAction(tr("Ann&uler"));
     undoAction_->setShortcut(QKeySequence::Undo);
     connect(undoAction_, &QAction::triggered, this, [this] { undo(); });
 
-    redoAction_ = editMenu->addAction(tr("Rétabli&r"));
+    redoAction_ = toolBar->addAction(tr("Rétabli&r"));
     redoAction_->setShortcut(QKeySequence::Redo);
     connect(redoAction_, &QAction::triggered, this, [this] { redo(); });
 
-    editMenu->addSeparator();
-    selectAllAction_ = editMenu->addAction(tr("Tout sélectionner"));
+    toolBar->addSeparator();
+    selectAllAction_ = toolBar->addAction(tr("Tout sélectionner"));
     selectAllAction_->setShortcut(QKeySequence::SelectAll);
     connect(selectAllAction_, &QAction::triggered, this, [this] {
         if (engine_.hasBuffer()) {
@@ -86,24 +84,32 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
 
-    QMenu* effectsMenu = menuBar()->addMenu(tr("&Effets"));
-    fadeInAction_ = effectsMenu->addAction(tr("Fondu entran&t"));
+    toolBar->addSeparator();
+    fadeInAction_ = toolBar->addAction(tr("Fondu entran&t"));
     connect(fadeInAction_, &QAction::triggered, this, [this] {
         engine_.fadeIn();
         dirty_ = true;
         refresh();
     });
 
-    fadeOutAction_ = effectsMenu->addAction(tr("Fondu sor&tant"));
+    fadeOutAction_ = toolBar->addAction(tr("Fondu sor&tant"));
     connect(fadeOutAction_, &QAction::triggered, this, [this] {
         engine_.fadeOut();
         dirty_ = true;
         refresh();
     });
 
-    normalizeAction_ = effectsMenu->addAction(tr("&Normaliser"));
+    normalizationSpinBox_ = new QDoubleSpinBox(this);
+    normalizationSpinBox_->setRange(-60.0, 0.0);
+    normalizationSpinBox_->setDecimals(1);
+    normalizationSpinBox_->setValue(-3.0);
+    normalizationSpinBox_->setSuffix(QStringLiteral(" dB"));
+    normalizationSpinBox_->setToolTip(tr("Niveau de crête recherché après normalisation"));
+    toolBar->addWidget(new QLabel(tr("Cible :"), this));
+    toolBar->addWidget(normalizationSpinBox_);
+    normalizeAction_ = toolBar->addAction(tr("&Normaliser"));
     connect(normalizeAction_, &QAction::triggered, this, [this] {
-        engine_.normalize();
+        engine_.normalize(static_cast<float>(normalizationSpinBox_->value()));
         dirty_ = true;
         refresh();
     });
@@ -119,13 +125,13 @@ MainWindow::MainWindow(QWidget* parent)
 
 void MainWindow::setEmbedded(bool embedded)
 {
-    quitAction_->setVisible(!embedded);
+    menuBar()->setVisible(!embedded);
     if (embedded) {
-        quitAction_->setShortcut(QKeySequence());
+        openAction_->setShortcut(QKeySequence());
         undoAction_->setShortcut(QKeySequence());
         redoAction_->setShortcut(QKeySequence());
     } else {
-        quitAction_->setShortcut(QKeySequence::Quit);
+        openAction_->setShortcut(QKeySequence::Open);
         undoAction_->setShortcut(QKeySequence::Undo);
         redoAction_->setShortcut(QKeySequence::Redo);
     }
@@ -271,4 +277,5 @@ void MainWindow::updateActions()
     fadeInAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
     fadeOutAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
     normalizeAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
+    normalizationSpinBox_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
 }

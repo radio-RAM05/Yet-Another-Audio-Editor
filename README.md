@@ -15,7 +15,8 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 ## Fondation DAW
 
 - interface sombre multitrack avec timeline et transport ;
-- vue monopiste intégrée commutable avec la vue multipiste via le bouton **Vue monopiste / Vue multipiste**, affichée par défaut au démarrage ;
+- vue monopiste intégrée commutable avec la vue multipiste via le bouton **Vue monopiste / Vue multipiste**, affichée par défaut au démarrage, avec les menus, la barre d’outils et le transport communs visibles ;
+- édition monopiste avec sélection, coupe, copie, collage, fondus et normalisation réglable avec une cible de **−3 dB par défaut** ; les actions de division/suppression de clips restent désactivées en monopiste ;
 - pistes audio et MIDI, clips audio et notes MIDI dans le modèle de session ;
 - import WAV/MP3 en arrière-plan avec forme d’onde mise en cache et résolution adaptative au zoom, sélection et déplacement des clips à la souris, y compris entre pistes audio ;
 - division et suppression des clips via le menu contextuel, la touche Suppr ou la touche S à la tête de lecture ;

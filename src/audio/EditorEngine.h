@@ -40,7 +40,7 @@ public:
 
     void fadeIn();
     void fadeOut();
-    void normalize();
+    void normalize(float targetDb = -3.0F);
 
 private:
     struct Snapshot
