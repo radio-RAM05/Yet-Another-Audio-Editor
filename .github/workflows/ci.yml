@@ -48,7 +48,7 @@ jobs:
           submodules: base, pluginterfaces, public.sdk
           depth: 1
       - name: Configure VST3
-        run: cmake -S . -B build-vst3 -DYAEE_BUILD_GUI=ON -DYAEE_ENABLE_MP3=OFF -DYAEE_ENABLE_AUDIO_DEVICES=OFF -DYAEE_ENABLE_VST3=ON -DVST3_SDK_PATH="$PWD/vst3sdk" -DBUILD_TESTING=ON
+        run: cmake -S . -B build-vst3 -DYAEE_BUILD_GUI=ON -DYAEE_ENABLE_MP3=OFF -DYAEE_ENABLE_VST3=ON -DVST3_SDK_PATH="$PWD/vst3sdk" -DBUILD_TESTING=ON
       - name: Build VST3
         run: cmake --build build-vst3 --parallel 2
       - name: Test VST3
