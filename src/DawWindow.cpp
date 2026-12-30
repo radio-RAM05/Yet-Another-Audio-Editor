@@ -202,9 +202,8 @@ DawWindow::DawWindow(QWidget* parent)
     scrollArea->setWidget(tracksContainer);
     mainLayout->addWidget(scrollArea, 1);
 
-    vuMeter_ = new VuMeterWidget(transportWidget);
+    vuMeter_ = new VuMeterWidget(this);
     vuMeter_->setFixedWidth(42);
-    transportLayout->addWidget(vuMeter_);
 
     meterTimer_ = new QTimer(this);
     meterTimer_->setInterval(50);
@@ -263,7 +262,12 @@ DawWindow::DawWindow(QWidget* parent)
     rulerRow->addWidget(rulerSpacer);
     rulerRow->addWidget(ruler_, 1);
     rightLayout->addLayout(rulerRow);
-    rightLayout->addWidget(viewStack_, 1);
+    auto* viewsRow = new QHBoxLayout;
+    viewsRow->setContentsMargins(0, 0, 0, 0);
+    viewsRow->setSpacing(0);
+    viewsRow->addWidget(viewStack_, 1);
+    viewsRow->addWidget(vuMeter_);
+    rightLayout->addLayout(viewsRow, 1);
     rightLayout->addWidget(transportWidget);
     windowLayout->addLayout(rightLayout, 1);
     setCentralWidget(windowCentral);

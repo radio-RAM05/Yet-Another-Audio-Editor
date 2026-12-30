@@ -21,12 +21,21 @@
 MainWindow::MainWindow(QWidget* parent)
     : QWidget(parent)
 {
+    const QString darkStyle = QStringLiteral(
+        "QToolBar { background-color: #2d2d2d; border: none; spacing: 4px; }"
+        "QToolBar QToolButton { color: #e6e6e6; background-color: #2d2d2d; border: none; padding: 4px; }"
+        "QToolBar QToolButton:hover { background-color: #0078d7; color: #ffffff; }"
+        "QToolBar QLabel { color: #e6e6e6; background-color: transparent; }"
+        "QLabel { color: #e6e6e6; }"
+        "QDoubleSpinBox { background-color: #181818; color: #e6e6e6; border: 1px solid #454545; padding: 2px; }");
+
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
     toolBar_ = new QToolBar(tr("Édition"), this);
     toolBar_->setMovable(false);
+    toolBar_->setStyleSheet(darkStyle);
     layout->addWidget(toolBar_);
 
     openAction_ = toolBar_->addAction(tr("&Ouvrir..."));
@@ -109,6 +118,7 @@ MainWindow::MainWindow(QWidget* parent)
     layout->addWidget(waveform_, 1);
 
     infoLabel_ = new QLabel(tr("Aucun fichier ouvert"), this);
+    infoLabel_->setStyleSheet(darkStyle);
     layout->addWidget(infoLabel_);
 
     connect(waveform_, &WaveformWidget::selectionChanged, this,
