@@ -224,7 +224,6 @@ DawWindow::DawWindow(QWidget* parent)
     viewStack_ = new QStackedWidget(this);
     viewStack_->addWidget(multiTrackView_);
     singleTrackView_ = new MainWindow(viewStack_);
-    singleTrackView_->setEmbedded(true);
     connect(singleTrackView_, &MainWindow::historyChanged, this, [this] {
         updateUndoActions();
         updateSaveActions();

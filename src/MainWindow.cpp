@@ -8,8 +8,6 @@
 #include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
-#include <QMenu>
-#include <QMenuBar>
 #include <QMessageBox>
 #include <QVBoxLayout>
 #include <QToolBar>
@@ -21,31 +19,26 @@
 #include <utility>
 
 MainWindow::MainWindow(QWidget* parent)
-    : QMainWindow(parent)
+    : QWidget(parent)
 {
-    setWindowTitle(QStringLiteral("Yet Another Audio Editor"));
-    resize(900, 500);
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
 
-    auto* central = new QWidget(this);
-    auto* layout = new QVBoxLayout(central);
-    waveform_ = new WaveformWidget(central);
-    infoLabel_ = new QLabel(tr("Aucun fichier ouvert"), central);
-    layout->addWidget(waveform_);
-    layout->addWidget(infoLabel_);
-    setCentralWidget(central);
+    toolBar_ = new QToolBar(tr("Édition"), this);
+    toolBar_->setMovable(false);
+    layout->addWidget(toolBar_);
 
-    auto* toolBar = addToolBar(tr("Édition"));
-    toolBar->setMovable(false);
-    openAction_ = toolBar->addAction(tr("&Ouvrir..."));
+    openAction_ = toolBar_->addAction(tr("&Ouvrir..."));
     openAction_->setShortcut(QKeySequence::Open);
     connect(openAction_, &QAction::triggered, this, [this] { openFile(); });
 
-    saveAction_ = toolBar->addAction(tr("&Enregistrer..."));
+    saveAction_ = toolBar_->addAction(tr("&Enregistrer..."));
     saveAction_->setShortcut(QKeySequence::Save);
     connect(saveAction_, &QAction::triggered, this, [this] { saveFile(); });
-    toolBar->addSeparator();
+    toolBar_->addSeparator();
 
-    cutAction_ = toolBar->addAction(tr("Co&uper"));
+    cutAction_ = toolBar_->addAction(tr("Co&uper"));
     cutAction_->setShortcut(QKeySequence::Cut);
     connect(cutAction_, &QAction::triggered, this, [this] {
         engine_.cut();
@@ -53,14 +46,14 @@ MainWindow::MainWindow(QWidget* parent)
         refresh();
     });
 
-    copyAction_ = toolBar->addAction(tr("Cop&ier"));
+    copyAction_ = toolBar_->addAction(tr("Cop&ier"));
     copyAction_->setShortcut(QKeySequence::Copy);
     connect(copyAction_, &QAction::triggered, this, [this] {
         engine_.copy();
         updateActions();
     });
 
-    pasteAction_ = toolBar->addAction(tr("Col&ler"));
+    pasteAction_ = toolBar_->addAction(tr("Col&ler"));
     pasteAction_->setShortcut(QKeySequence::Paste);
     connect(pasteAction_, &QAction::triggered, this, [this] {
         engine_.paste();
@@ -68,17 +61,17 @@ MainWindow::MainWindow(QWidget* parent)
         refresh();
     });
 
-    toolBar->addSeparator();
-    undoAction_ = toolBar->addAction(tr("Ann&uler"));
+    toolBar_->addSeparator();
+    undoAction_ = toolBar_->addAction(tr("Ann&uler"));
     undoAction_->setShortcut(QKeySequence::Undo);
     connect(undoAction_, &QAction::triggered, this, [this] { undo(); });
 
-    redoAction_ = toolBar->addAction(tr("Rétabli&r"));
+    redoAction_ = toolBar_->addAction(tr("Rétabli&r"));
     redoAction_->setShortcut(QKeySequence::Redo);
     connect(redoAction_, &QAction::triggered, this, [this] { redo(); });
 
-    toolBar->addSeparator();
-    selectAllAction_ = toolBar->addAction(tr("Tout sélectionner"));
+    toolBar_->addSeparator();
+    selectAllAction_ = toolBar_->addAction(tr("Tout sélectionner"));
     selectAllAction_->setShortcut(QKeySequence::SelectAll);
     connect(selectAllAction_, &QAction::triggered, this, [this] {
         if (engine_.hasBuffer()) {
@@ -87,30 +80,36 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
 
-    toolBar->addSeparator();
+    toolBar_->addSeparator();
     normalizationSpinBox_ = new QDoubleSpinBox(this);
     normalizationSpinBox_->setRange(-60.0, 0.0);
     normalizationSpinBox_->setDecimals(1);
     normalizationSpinBox_->setValue(-3.0);
     normalizationSpinBox_->setSuffix(QStringLiteral(" dB"));
     normalizationSpinBox_->setToolTip(tr("Niveau de crête recherché après normalisation"));
-    toolBar->addWidget(new QLabel(tr("Cible :"), this));
-    toolBar->addWidget(normalizationSpinBox_);
-    normalizeAction_ = toolBar->addAction(tr("&Normaliser"));
+    toolBar_->addWidget(new QLabel(tr("Cible :"), this));
+    toolBar_->addWidget(normalizationSpinBox_);
+    normalizeAction_ = toolBar_->addAction(tr("&Normaliser"));
     connect(normalizeAction_, &QAction::triggered, this, [this] {
         engine_.normalize(static_cast<float>(normalizationSpinBox_->value()));
         dirty_ = true;
         refresh();
     });
 
-    auto* limiterButton = toolBar->addAction(tr("Limiter..."));
+    auto* limiterButton = toolBar_->addAction(tr("Limiter..."));
     connect(limiterButton, &QAction::triggered, this, [this] { emit limiterRequested(); });
-    auto* compressorButton = toolBar->addAction(tr("Compression..."));
+    auto* compressorButton = toolBar_->addAction(tr("Compression..."));
     connect(compressorButton, &QAction::triggered, this, [this] { emit compressorRequested(); });
-    auto* equalizerButton = toolBar->addAction(tr("Equaliseur 16 bandes..."));
+    auto* equalizerButton = toolBar_->addAction(tr("Equaliseur 16 bandes..."));
     connect(equalizerButton, &QAction::triggered, this, [this] { emit equalizerRequested(); });
-    auto* vstButton = toolBar->addAction(tr("Plugin VST3..."));
+    auto* vstButton = toolBar_->addAction(tr("Plugin VST3..."));
     connect(vstButton, &QAction::triggered, this, [this] { emit vstRequested(); });
+
+    waveform_ = new WaveformWidget(this);
+    layout->addWidget(waveform_, 1);
+
+    infoLabel_ = new QLabel(tr("Aucun fichier ouvert"), this);
+    layout->addWidget(infoLabel_);
 
     connect(waveform_, &WaveformWidget::selectionChanged, this,
             [this](quint64 start, quint64 end) {
@@ -124,20 +123,6 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     refresh();
-}
-
-void MainWindow::setEmbedded(bool embedded)
-{
-    menuBar()->setVisible(!embedded);
-    if (embedded) {
-        openAction_->setShortcut(QKeySequence());
-        undoAction_->setShortcut(QKeySequence());
-        redoAction_->setShortcut(QKeySequence());
-    } else {
-        openAction_->setShortcut(QKeySequence::Open);
-        undoAction_->setShortcut(QKeySequence::Undo);
-        redoAction_->setShortcut(QKeySequence::Redo);
-    }
 }
 
 void MainWindow::setBuffer(const yaee::AudioBuffer& buffer, const QString& name)

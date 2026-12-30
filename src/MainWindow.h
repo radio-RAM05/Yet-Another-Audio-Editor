@@ -2,7 +2,7 @@
 
 #include "audio/EditorEngine.h"
 
-#include <QMainWindow>
+#include <QWidget>
 #include <QString>
 
 #include <vector>
@@ -10,16 +10,16 @@
 class QAction;
 class QDoubleSpinBox;
 class QLabel;
+class QToolBar;
 class WaveformWidget;
 
-class MainWindow : public QMainWindow
+class MainWindow : public QWidget
 {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
 
-    void setEmbedded(bool embedded);
     void setBuffer(const yaee::AudioBuffer& buffer, const QString& name = QString());
     void applyBuffer(const yaee::AudioBuffer& buffer);
     const yaee::AudioBuffer& buffer() const;
@@ -54,6 +54,7 @@ private:
     yaee::EditorEngine engine_;
     WaveformWidget* waveform_ = nullptr;
     QLabel* infoLabel_ = nullptr;
+    QToolBar* toolBar_ = nullptr;
     QAction* openAction_ = nullptr;
     QAction* saveAction_ = nullptr;
     QAction* cutAction_ = nullptr;
