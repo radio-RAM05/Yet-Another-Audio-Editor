@@ -53,6 +53,12 @@ void ClipLane::setSelectedClipId(std::uint64_t clipId)
 
 void ClipLane::setDurationFrames(std::size_t frames)
 {
+    setViewRange(0, frames);
+}
+
+void ClipLane::setViewRange(std::size_t startFrame, std::size_t frames)
+{
+    viewStartFrame_ = startFrame;
     durationFrames_ = std::max<std::size_t>(1, frames);
     update();
 }
@@ -83,8 +89,13 @@ void ClipLane::paintEvent(QPaintEvent* event)
     }
 
     if (track_->type == yaee::TrackType::Audio) {
+        const std::size_t viewEnd = viewStartFrame_ + durationFrames_;
         for (const yaee::AudioClip& clip : track_->clips) {
             const std::size_t start = dragging_ && clip.id == draggedClipId_ ? dragStartFrame_ : clip.startFrame;
+            const std::size_t length = yaee::audioClipLength(clip);
+            if (start >= viewEnd || (start < viewStartFrame_ && length <= viewStartFrame_ - start)) {
+                continue;
+            }
             paintAudioClip(painter, clip, start);
         }
     } else {
@@ -162,16 +173,21 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
         if (!peaks.empty()) {
             painter.setPen(QColor(230, 240, 255));
             const std::size_t fullFrameCount = clip.buffer.frameCount();
-            for (int x = startX; x < startX + clipWidth && x < width(); ++x) {
-                if (x < 0) {
+            const std::size_t displayEnd = displayStart + displayLength;
+            const int firstX = std::max(0, startX);
+            const int lastX = std::min(width(), startX + clipWidth);
+            for (int x = firstX; x < lastX; ++x) {
+                const std::size_t frameStart = frameAt(x);
+                const std::size_t frameEnd = frameAt(x + 1);
+                if (frameEnd <= displayStart || frameStart >= displayEnd) {
                     continue;
                 }
-                const double startRatio = static_cast<double>(x - startX) / clipWidth;
-                const double endRatio = static_cast<double>(x + 1 - startX) / clipWidth;
-                const std::size_t sourceStart = sourceOffset
-                    + static_cast<std::size_t>(startRatio * displayLength);
-                const std::size_t sourceEnd = sourceOffset
-                    + static_cast<std::size_t>(std::ceil(endRatio * displayLength));
+                const std::size_t relativeStart = std::min(displayLength,
+                    frameStart > displayStart ? frameStart - displayStart : 0);
+                const std::size_t relativeEnd = std::min(displayLength,
+                    frameEnd > displayStart ? frameEnd - displayStart : 0);
+                const std::size_t sourceStart = sourceOffset + relativeStart;
+                const std::size_t sourceEnd = sourceOffset + relativeEnd;
                 const std::size_t boundedSourceStart = std::min(sourceStart, fullFrameCount - 1);
                 const std::size_t boundedSourceEnd = std::max(boundedSourceStart + 1,
                     std::min(sourceEnd, fullFrameCount));
@@ -201,7 +217,7 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
         }
     }
 
-    paintVolumeEnvelope(painter, clip, clipRect, sourceOffset, displayLength);
+    paintVolumeEnvelope(painter, clip, clipRect, displayStart, sourceOffset, displayLength);
     painter.setPen(QColor(160, 200, 240));
     painter.drawRect(clipRect);
     if (clipRect.width() > 40) {
@@ -213,7 +229,7 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
 }
 
 void ClipLane::paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& clip, const QRect& clipRect,
-                                   std::size_t sourceOffset, std::size_t length)
+                                   std::size_t displayStart, std::size_t sourceOffset, std::size_t length)
 {
     if (length == 0 || clipRect.width() <= 0) {
         return;
@@ -243,8 +259,7 @@ void ClipLane::paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& cli
     points.push_back(yaee::VolumePoint{length, gainAt(sourceEnd)});
 
     const auto xForRelative = [&](std::size_t frame) {
-        const double ratio = static_cast<double>(frame) / length;
-        return clipRect.x() + static_cast<int>(std::lround(ratio * (clipRect.width() - 1)));
+        return xForFrame(displayStart + frame);
     };
     painter.setPen(QPen(QColor(255, 200, 80), 2));
     for (std::size_t index = 1; index < points.size(); ++index) {
@@ -271,7 +286,11 @@ std::size_t ClipLane::volumePointAt(const yaee::AudioClip& clip, const QPoint& p
         if (point.frame < sourceOffset || point.frame > sourceEnd) {
             continue;
         }
-        const int x = xForFrame(clip.startFrame + point.frame - sourceOffset);
+        const std::size_t absoluteFrame = clip.startFrame + point.frame - sourceOffset;
+        if (absoluteFrame < viewStartFrame_ || absoluteFrame > viewStartFrame_ + durationFrames_) {
+            continue;
+        }
+        const int x = xForFrame(absoluteFrame);
         const int y = envelopeY(clipRect, point.gain);
         if (std::abs(position.x() - x) <= 6 && std::abs(position.y() - y) <= 6) {
             return index;
@@ -314,8 +333,14 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
 
         const int startX = xForFrame(clip->startFrame);
         const int endX = xForFrame(clip->startFrame + yaee::audioClipLength(*clip));
-        if (std::abs(event->pos().x() - startX) <= 6 || std::abs(event->pos().x() - endX) <= 6) {
-            edgeDrag_ = std::abs(event->pos().x() - startX) <= 6 ? EdgeDrag::Left : EdgeDrag::Right;
+        const std::size_t viewEnd = viewStartFrame_ + durationFrames_;
+        const std::size_t clipEnd = clip->startFrame + yaee::audioClipLength(*clip);
+        const bool leftVisible = clip->startFrame >= viewStartFrame_ && clip->startFrame <= viewEnd;
+        const bool rightVisible = clipEnd >= viewStartFrame_ && clipEnd <= viewEnd;
+        const bool leftNear = leftVisible && std::abs(event->pos().x() - startX) <= 6;
+        const bool rightNear = rightVisible && std::abs(event->pos().x() - endX) <= 6;
+        if (leftNear || rightNear) {
+            edgeDrag_ = leftNear ? EdgeDrag::Left : EdgeDrag::Right;
             trimStartFrame_ = clip->startFrame;
             trimLengthFrames_ = yaee::audioClipLength(*clip);
             draggedClipId_ = clipId;
@@ -430,11 +455,14 @@ void ClipLane::mouseReleaseEvent(QMouseEvent* event)
 
     if (dragging_) {
         const bool shouldMove = dragMoved_;
+        const std::size_t releaseFrame = frameAt(event->pos().x());
         dragging_ = false;
         dragMoved_ = false;
         const yaee::AudioClip* clip = findClip(draggedClipId_);
         if (clip != nullptr && shouldMove) {
             emit clipMoved(track_->id, draggedClipId_, dragStartFrame_);
+        } else if (clip != nullptr) {
+            emit playheadRequested(releaseFrame);
         }
         update();
         event->accept();
@@ -511,10 +539,11 @@ void ClipLane::keyPressEvent(QKeyEvent* event)
 std::size_t ClipLane::frameAt(int x) const
 {
     if (width() <= 0) {
-        return 0;
+        return viewStartFrame_;
     }
     const double ratio = std::clamp(static_cast<double>(x) / width(), 0.0, 1.0);
-    return std::min(durationFrames_, static_cast<std::size_t>(ratio * durationFrames_));
+    const std::size_t offset = std::min(durationFrames_, static_cast<std::size_t>(ratio * durationFrames_));
+    return viewStartFrame_ + offset;
 }
 
 int ClipLane::xForFrame(std::size_t frame) const
@@ -522,7 +551,13 @@ int ClipLane::xForFrame(std::size_t frame) const
     if (width() <= 1) {
         return 0;
     }
-    const double ratio = std::clamp(static_cast<double>(frame) / durationFrames_, 0.0, 1.0);
+    if (frame <= viewStartFrame_) {
+        return 0;
+    }
+    if (frame >= viewStartFrame_ + durationFrames_) {
+        return width() - 1;
+    }
+    const double ratio = static_cast<double>(frame - viewStartFrame_) / durationFrames_;
     return static_cast<int>(std::lround(ratio * (width() - 1)));
 }
 

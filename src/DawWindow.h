@@ -62,6 +62,10 @@ private:
     void stopPlayback();
     void advancePlayhead();
     void refreshPlayhead();
+    void updateTimelineView();
+    std::size_t currentViewDuration() const;
+    void zoomTimeline(int delta, std::uint64_t anchorFrame);
+    void requestPlayhead(std::size_t frame);
     void updateVuMeter();
     std::uint64_t trackIdAtGlobalPosition(const QPoint& position) const;
     std::size_t durationFrames() const;
@@ -91,6 +95,8 @@ private:
     int inputDeviceIndex_ = -1;
     int outputDeviceIndex_ = -1;
     std::size_t playheadFrame_ = 0;
+    double timelineZoom_ = 1.0;
+    std::size_t viewStartFrame_ = 0;
     bool playing_ = false;
     std::uint64_t selectedTrackId_ = 0;
     std::uint64_t selectedClipId_ = 0;

@@ -250,6 +250,16 @@ bool PlaybackEngine::stop(std::string* error)
     return true;
 }
 
+bool PlaybackEngine::seek(std::size_t frame)
+{
+    std::lock_guard<std::mutex> lock(state_.mutex);
+    if (!state_.running) {
+        return false;
+    }
+    state_.positionFrame = std::min(frame, state_.durationFrames);
+    return true;
+}
+
 std::size_t PlaybackEngine::currentFrame() const
 {
     std::lock_guard<std::mutex> lock(state_.mutex);

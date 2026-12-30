@@ -46,6 +46,7 @@ public:
     bool start(int deviceIndex, std::uint32_t sampleRate, std::vector<PlaybackClip> clips,
                std::size_t startFrame, std::size_t durationFrames, bool loop, std::string* error = nullptr);
     bool stop(std::string* error = nullptr);
+    bool seek(std::size_t frame);
     std::size_t currentFrame() const;
     bool isPlaying() const;
     float takePeak();

@@ -155,6 +155,7 @@ DawWindow::DawWindow(QWidget* parent)
     auto* rulerSpacer = new QWidget(central);
     rulerSpacer->setFixedWidth(headerWidth);
     ruler_ = new TimelineRuler(central);
+    connect(ruler_, &TimelineRuler::zoomRequested, this, &DawWindow::zoomTimeline);
     rulerRow->addWidget(rulerSpacer);
     rulerRow->addWidget(ruler_, 1);
     mainLayout->addLayout(rulerRow);
@@ -498,6 +499,9 @@ void DawWindow::rebuildTracks()
             selectedClipId_ = clipId;
             statusBar()->showMessage(clipId == 0 ? tr("Aucune sélection") : tr("Clip sélectionné"));
         });
+        connect(lane, &ClipLane::playheadRequested, this, [this](quint64 frame) {
+            requestPlayhead(static_cast<std::size_t>(frame));
+        });
         connect(lane, &ClipLane::clipMoved, this, [this](quint64 sourceTrackId, quint64 clipId, quint64 startFrame) {
             const quint64 detectedTrackId = trackIdAtGlobalPosition(QCursor::pos());
             const quint64 targetTrackId = detectedTrackId == 0 ? sourceTrackId : detectedTrackId;
@@ -530,13 +534,11 @@ void DawWindow::rebuildTracks()
 
             selectedTrackId_ = targetTrackId;
             selectedClipId_ = clipId;
-            const std::size_t duration = durationFrames();
-            ruler_->setDurationFrames(duration);
             const std::vector<yaee::Track>& tracks = session_.tracks();
             for (std::size_t index = 0; index < lanes_.size() && index < tracks.size(); ++index) {
-                lanes_[index]->setDurationFrames(duration);
                 lanes_[index]->setSelectedClipId(tracks[index].id == targetTrackId ? clipId : 0);
             }
+            updateTimelineView();
             statusBar()->showMessage(sourceTrackId == targetTrackId
                 ? tr("Clip déplacé.")
                 : tr("Clip déplacé vers une autre piste."));
@@ -597,6 +599,7 @@ void DawWindow::rebuildTracks()
         });
     }
     tracksLayout_->addStretch();
+    updateTimelineView();
 }
 
 void DawWindow::refreshClipLanes()
@@ -611,6 +614,7 @@ void DawWindow::refreshClipLanes()
         lanes_[index]->setPlayheadFrame(playheadFrame_);
         lanes_[index]->setSelectedClipId(tracks[index].id == selectedTrackId_ ? selectedClipId_ : 0);
     }
+    updateTimelineView();
 }
 
 std::uint64_t DawWindow::trackIdAtGlobalPosition(const QPoint& position) const
@@ -840,6 +844,63 @@ void DawWindow::refreshPlayhead()
     for (ClipLane* lane : lanes_) {
         lane->setPlayheadFrame(playheadFrame_);
     }
+}
+
+std::size_t DawWindow::currentViewDuration() const
+{
+    const std::size_t fullDuration = durationFrames();
+    if (timelineZoom_ <= 1.0) {
+        return fullDuration;
+    }
+    const std::size_t minimum = std::max<std::size_t>(1, session_.sampleRate() / 100U);
+    const std::size_t visible = static_cast<std::size_t>(fullDuration / timelineZoom_);
+    return std::min(fullDuration, std::max(minimum, visible));
+}
+
+void DawWindow::updateTimelineView()
+{
+    const std::size_t fullDuration = durationFrames();
+    const std::size_t visibleDuration = currentViewDuration();
+    const std::size_t maximumStart = fullDuration > visibleDuration ? fullDuration - visibleDuration : 0;
+    viewStartFrame_ = std::min(viewStartFrame_, maximumStart);
+    ruler_->setViewRange(viewStartFrame_, visibleDuration);
+    for (ClipLane* lane : lanes_) {
+        lane->setViewRange(viewStartFrame_, visibleDuration);
+    }
+}
+
+void DawWindow::zoomTimeline(int delta, std::uint64_t anchorFrame)
+{
+    if (delta == 0) {
+        return;
+    }
+    const double newZoom = std::clamp(timelineZoom_ * (delta > 0 ? 1.25 : 0.8), 1.0, 10000.0);
+    if (newZoom == timelineZoom_) {
+        return;
+    }
+
+    const std::size_t oldDuration = currentViewDuration();
+    const double anchor = static_cast<double>(anchorFrame);
+    const double ratio = anchor <= viewStartFrame_
+        ? 0.0
+        : std::clamp((anchor - viewStartFrame_) / oldDuration, 0.0, 1.0);
+    timelineZoom_ = newZoom;
+    const std::size_t newDuration = currentViewDuration();
+    const double desiredStart = anchor - ratio * newDuration;
+    const std::size_t newStart = desiredStart <= 0.0 ? 0 : static_cast<std::size_t>(desiredStart);
+    const std::size_t fullDuration = durationFrames();
+    const std::size_t maximumStart = fullDuration > newDuration ? fullDuration - newDuration : 0;
+    viewStartFrame_ = std::min(newStart, maximumStart);
+    updateTimelineView();
+}
+
+void DawWindow::requestPlayhead(std::size_t frame)
+{
+    playheadFrame_ = std::min(frame, durationFrames());
+    if (playbackEngine_ != nullptr) {
+        playbackEngine_->seek(playheadFrame_);
+    }
+    refreshPlayhead();
 }
 
 std::size_t DawWindow::durationFrames() const
