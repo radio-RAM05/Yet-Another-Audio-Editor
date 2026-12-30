@@ -8,8 +8,8 @@
 #include <vector>
 
 class QAction;
-class QDoubleSpinBox;
 class QLabel;
+class HoverPopupButton;
 class QToolBar;
 class WaveformWidget;
 
@@ -42,13 +42,12 @@ signals:
     void historyChanged();
     void contentChanged();
     void fileOpened(const QString& name);
-    void limiterRequested();
+    void limiterPresetSelected(float thresholdDb, float makeupGainDb);
     void compressorRequested();
     void equalizerRequested();
     void vstRequested();
     void zoomRequested(int delta, quint64 anchorFrame);
     void playheadRequested(quint64 frame);
-    void viewRangeChanged(std::size_t startFrame, std::size_t frameCount);
 
 private:
     void refresh();
@@ -59,16 +58,13 @@ private:
     WaveformWidget* waveform_ = nullptr;
     QLabel* infoLabel_ = nullptr;
     QToolBar* toolBar_ = nullptr;
-    QAction* openAction_ = nullptr;
     QAction* saveAction_ = nullptr;
     QAction* cutAction_ = nullptr;
     QAction* copyAction_ = nullptr;
     QAction* pasteAction_ = nullptr;
-    QAction* undoAction_ = nullptr;
-    QAction* redoAction_ = nullptr;
     QAction* selectAllAction_ = nullptr;
-    QAction* normalizeAction_ = nullptr;
-    QDoubleSpinBox* normalizationSpinBox_ = nullptr;
+    HoverPopupButton* normalizationButton_ = nullptr;
+    HoverPopupButton* limiterHoverButton_ = nullptr;
     std::vector<yaee::VolumePoint> volumeEnvelope_;
     QString fileName_ = QStringLiteral("Fichier monopiste");
     bool dirty_ = false;

@@ -73,6 +73,7 @@ private:
     bool applySingleTrackView();
     void openSettings();
     void openLimiter();
+    void applyLimiterPreset(float thresholdDb, float makeupGainDb);
     void splitSelectedClip();
     void deleteSelectedClip();
     void undo();

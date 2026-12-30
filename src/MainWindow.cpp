@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "HoverPopupButton.h"
 #include "WaveformWidget.h"
 
 #include <QAction>
@@ -8,7 +9,10 @@
 #include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
+#include <QMenu>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QToolBar>
 #include <QWidget>
@@ -25,9 +29,15 @@ MainWindow::MainWindow(QWidget* parent)
         "QToolBar { background-color: #2d2d2d; border: none; spacing: 4px; }"
         "QToolBar QToolButton { color: #e6e6e6; background-color: #2d2d2d; border: none; padding: 4px; }"
         "QToolBar QToolButton:hover { background-color: #0078d7; color: #ffffff; }"
+        "QToolBar QToolButton:disabled { color: #707070; }"
         "QToolBar QLabel { color: #e6e6e6; background-color: transparent; }"
         "QLabel { color: #e6e6e6; }"
-        "QDoubleSpinBox { background-color: #181818; color: #e6e6e6; border: 1px solid #454545; padding: 2px; }");
+        "QDoubleSpinBox { background-color: #181818; color: #e6e6e6; border: 1px solid #454545; padding: 2px; }"
+        "QPushButton { background-color: #2d2d2d; color: #e6e6e6; border: 1px solid #454545; padding: 4px 10px; }"
+        "QPushButton:hover { background-color: #0078d7; }"
+        "QMenu { background-color: #232323; color: #e6e6e6; }"
+        "QMenu::item { background-color: #232323; color: #e6e6e6; padding: 4px 20px; }"
+        "QMenu::item:selected { background-color: #0078d7; color: #ffffff; }");
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -38,49 +48,38 @@ MainWindow::MainWindow(QWidget* parent)
     toolBar_->setStyleSheet(darkStyle);
     layout->addWidget(toolBar_);
 
-    openAction_ = toolBar_->addAction(tr("&Ouvrir..."));
-    openAction_->setShortcut(QKeySequence::Open);
-    connect(openAction_, &QAction::triggered, this, [this] { openFile(); });
-
-    saveAction_ = toolBar_->addAction(tr("&Enregistrer..."));
+    saveAction_ = new QAction(tr("&Enregistrer..."), this);
     saveAction_->setShortcut(QKeySequence::Save);
     connect(saveAction_, &QAction::triggered, this, [this] { saveFile(); });
-    toolBar_->addSeparator();
+    addAction(saveAction_);
 
-    cutAction_ = toolBar_->addAction(tr("Co&uper"));
+    cutAction_ = new QAction(tr("Co&uper"), this);
     cutAction_->setShortcut(QKeySequence::Cut);
     connect(cutAction_, &QAction::triggered, this, [this] {
         engine_.cut();
         dirty_ = true;
         refresh();
     });
+    addAction(cutAction_);
 
-    copyAction_ = toolBar_->addAction(tr("Cop&ier"));
+    copyAction_ = new QAction(tr("Cop&ier"), this);
     copyAction_->setShortcut(QKeySequence::Copy);
     connect(copyAction_, &QAction::triggered, this, [this] {
         engine_.copy();
         updateActions();
     });
+    addAction(copyAction_);
 
-    pasteAction_ = toolBar_->addAction(tr("Col&ler"));
+    pasteAction_ = new QAction(tr("Col&ler"), this);
     pasteAction_->setShortcut(QKeySequence::Paste);
     connect(pasteAction_, &QAction::triggered, this, [this] {
         engine_.paste();
         dirty_ = true;
         refresh();
     });
+    addAction(pasteAction_);
 
-    toolBar_->addSeparator();
-    undoAction_ = toolBar_->addAction(tr("Ann&uler"));
-    undoAction_->setShortcut(QKeySequence::Undo);
-    connect(undoAction_, &QAction::triggered, this, [this] { undo(); });
-
-    redoAction_ = toolBar_->addAction(tr("Rétabli&r"));
-    redoAction_->setShortcut(QKeySequence::Redo);
-    connect(redoAction_, &QAction::triggered, this, [this] { redo(); });
-
-    toolBar_->addSeparator();
-    selectAllAction_ = toolBar_->addAction(tr("Tout sélectionner"));
+    selectAllAction_ = new QAction(tr("Tout sélectionner"), this);
     selectAllAction_->setShortcut(QKeySequence::SelectAll);
     connect(selectAllAction_, &QAction::triggered, this, [this] {
         if (engine_.hasBuffer()) {
@@ -88,31 +87,75 @@ MainWindow::MainWindow(QWidget* parent)
             refresh();
         }
     });
+    addAction(selectAllAction_);
 
-    toolBar_->addSeparator();
-    normalizationSpinBox_ = new QDoubleSpinBox(this);
-    normalizationSpinBox_->setRange(-60.0, 0.0);
-    normalizationSpinBox_->setDecimals(1);
-    normalizationSpinBox_->setValue(-3.0);
-    normalizationSpinBox_->setSuffix(QStringLiteral(" dB"));
-    normalizationSpinBox_->setToolTip(tr("Niveau de crête recherché après normalisation"));
-    toolBar_->addWidget(new QLabel(tr("Cible :"), this));
-    toolBar_->addWidget(normalizationSpinBox_);
-    normalizeAction_ = toolBar_->addAction(tr("&Normaliser"));
-    connect(normalizeAction_, &QAction::triggered, this, [this] {
-        engine_.normalize(static_cast<float>(normalizationSpinBox_->value()));
-        dirty_ = true;
-        refresh();
+    auto* normContent = new QWidget(nullptr, Qt::Popup);
+    normContent->setStyleSheet(darkStyle);
+    auto* normLayout = new QVBoxLayout(normContent);
+    auto* normSpinBox = new QDoubleSpinBox(normContent);
+    normSpinBox->setRange(-60.0, 0.0);
+    normSpinBox->setDecimals(1);
+    normSpinBox->setValue(-3.0);
+    normSpinBox->setSuffix(QStringLiteral(" dB"));
+    normSpinBox->setToolTip(tr("Niveau de crête recherché après normalisation"));
+    normLayout->addWidget(new QLabel(tr("Cible :"), normContent));
+    normLayout->addWidget(normSpinBox);
+    auto* applyButton = new QPushButton(tr("Appliquer"), normContent);
+    normLayout->addWidget(applyButton);
+    normalizationButton_ = new HoverPopupButton(normContent, tr("Normalisation"), this);
+    normalizationButton_->setStyleSheet(darkStyle);
+    toolBar_->addWidget(normalizationButton_);
+    connect(applyButton, &QPushButton::clicked, this, [this, normSpinBox, normContent] {
+        if (engine_.hasBuffer()) {
+            engine_.normalize(static_cast<float>(normSpinBox->value()));
+            dirty_ = true;
+            refresh();
+        }
+        normContent->hide();
     });
 
-    auto* limiterButton = toolBar_->addAction(tr("Limiter..."));
-    connect(limiterButton, &QAction::triggered, this, [this] { emit limiterRequested(); });
-    auto* compressorButton = toolBar_->addAction(tr("Compression..."));
-    connect(compressorButton, &QAction::triggered, this, [this] { emit compressorRequested(); });
-    auto* equalizerButton = toolBar_->addAction(tr("Equaliseur 16 bandes..."));
-    connect(equalizerButton, &QAction::triggered, this, [this] { emit equalizerRequested(); });
-    auto* vstButton = toolBar_->addAction(tr("Plugin VST3..."));
-    connect(vstButton, &QAction::triggered, this, [this] { emit vstRequested(); });
+    auto* limiterMenu = new QMenu();
+    limiterMenu->setStyleSheet(darkStyle);
+    struct LimiterPreset
+    {
+        const char* label;
+        float thresholdDb;
+        float makeupGainDb;
+    };
+    const LimiterPreset limiterPresets[] = {
+        { "Limit -1 dB, gain 0 dB", -1.0F, 0.0F },
+        { "Limit -3 dB, gain -2 dB", -3.0F, -2.0F },
+        { "Limit -2 dB, gain -1 dB", -2.0F, -1.0F },
+        { "Limit -2 dB, gain 0 dB", -2.0F, 0.0F },
+    };
+    for (const LimiterPreset& preset : limiterPresets) {
+        QAction* presetAction = limiterMenu->addAction(tr(preset.label));
+        connect(presetAction, &QAction::triggered, this, [this, preset, limiterMenu] {
+            emit limiterPresetSelected(preset.thresholdDb, preset.makeupGainDb);
+            limiterMenu->hide();
+        });
+    }
+    limiterHoverButton_ = new HoverPopupButton(limiterMenu, tr("Limiter"), this);
+    limiterHoverButton_->setStyleSheet(darkStyle);
+    toolBar_->addWidget(limiterHoverButton_);
+
+    auto* compressionButton = new QToolButton(this);
+    compressionButton->setText(tr("Compression"));
+    compressionButton->setStyleSheet(darkStyle);
+    connect(compressionButton, &QToolButton::clicked, this, [this] { emit compressorRequested(); });
+    toolBar_->addWidget(compressionButton);
+
+    auto* equalizerButton = new QToolButton(this);
+    equalizerButton->setText(tr("EQ graphique"));
+    equalizerButton->setStyleSheet(darkStyle);
+    connect(equalizerButton, &QToolButton::clicked, this, [this] { emit equalizerRequested(); });
+    toolBar_->addWidget(equalizerButton);
+
+    auto* vstButton = new QToolButton(this);
+    vstButton->setText(tr("VST"));
+    vstButton->setStyleSheet(darkStyle);
+    connect(vstButton, &QToolButton::clicked, this, [this] { emit vstRequested(); });
+    toolBar_->addWidget(vstButton);
 
     waveform_ = new WaveformWidget(this);
     layout->addWidget(waveform_, 1);
@@ -361,13 +404,16 @@ void MainWindow::updateActions()
 {
     const bool hasBuffer = engine_.hasBuffer();
     const bool hasSelection = engine_.hasSelection();
+    const bool notEmpty = hasBuffer && !engine_.buffer().isEmpty();
     saveAction_->setEnabled(hasBuffer);
     cutAction_->setEnabled(hasSelection);
     copyAction_->setEnabled(hasSelection);
     pasteAction_->setEnabled(hasBuffer && engine_.hasClipboard());
-    undoAction_->setEnabled(engine_.canUndo());
-    redoAction_->setEnabled(engine_.canRedo());
-    selectAllAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
-    normalizeAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
-    normalizationSpinBox_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
+    selectAllAction_->setEnabled(notEmpty);
+    if (normalizationButton_ != nullptr) {
+        normalizationButton_->setEnabled(notEmpty);
+    }
+    if (limiterHoverButton_ != nullptr) {
+        limiterHoverButton_->setEnabled(hasBuffer);
+    }
 }

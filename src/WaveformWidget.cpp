@@ -396,7 +396,11 @@ void WaveformWidget::wheelEvent(QWheelEvent* event)
         QWidget::wheelEvent(event);
         return;
     }
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     const std::size_t anchorFrame = frameAt(event->position().x());
+#else
+    const std::size_t anchorFrame = frameAt(event->pos().x());
+#endif
     emit zoomRequested(delta > 0 ? 1 : -1, anchorFrame);
     event->accept();
 }

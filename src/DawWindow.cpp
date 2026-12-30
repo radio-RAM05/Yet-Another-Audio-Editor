@@ -224,9 +224,10 @@ DawWindow::DawWindow(QWidget* parent)
     connect(singleTrackView_, &MainWindow::fileOpened, this, [this](const QString& name) {
         onSingleTrackFileOpened(name);
     });
-    connect(singleTrackView_, &MainWindow::limiterRequested, this, [this] {
-        openLimiter();
-    });
+    connect(singleTrackView_, &MainWindow::limiterPresetSelected, this,
+            [this](float thresholdDb, float makeupGainDb) {
+                applyLimiterPreset(thresholdDb, makeupGainDb);
+            });
     connect(singleTrackView_, &MainWindow::compressorRequested, this, [this] {
         openCompressorDialog();
     });
@@ -719,6 +720,21 @@ void DawWindow::openLimiter()
     limiterSettings_ = dialog.settings();
     limiterEnabled_ = dialog.enabled();
     statusBar()->showMessage(tr("Réglages du limiter appliqués."));
+}
+
+void DawWindow::applyLimiterPreset(float thresholdDb, float makeupGainDb)
+{
+    limiterSettings_.thresholdDb = thresholdDb;
+    limiterSettings_.makeupGainDb = makeupGainDb;
+    limiterEnabled_ = true;
+    QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
+    settings.setValue(QStringLiteral("limiter/enabled"), true);
+    settings.setValue(QStringLiteral("limiter/current/thresholdDb"), thresholdDb);
+    settings.setValue(QStringLiteral("limiter/current/makeupGainDb"), makeupGainDb);
+    settings.sync();
+    statusBar()->showMessage(tr("Limiter activé : seuil %1 dB, gain %2 dB")
+                                 .arg(thresholdDb, 0, 'f', 1)
+                                 .arg(makeupGainDb, 0, 'f', 1));
 }
 
 void DawWindow::openSettings()
