@@ -95,7 +95,7 @@ void HoverPopupButton::leaveEvent(QEvent* event)
 bool HoverPopupButton::event(QEvent* event)
 {
     if (event->type() == QEvent::Hide || event->type() == QEvent::WindowDeactivate
-        || event->type() == QEvent::DisabledChange) {
+        || event->type() == QEvent::EnabledChange) {
         hidePopup();
     }
     return QToolButton::event(event);
