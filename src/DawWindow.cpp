@@ -52,6 +52,7 @@
 
 #include <algorithm>
 #include <exception>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -286,6 +287,8 @@ DawWindow::DawWindow(QWidget* parent)
 
     importAction_->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
     importAction_->setToolTip(tr("Importer un fichier audio"));
+    recordAction_->setIcon(recordIcon());
+    recordAction_->setToolTip(tr("Démarrer ou arrêter l’enregistrement audio"));
     saveClipAction_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
     saveClipAction_->setToolTip(tr("Sauver le clip sélectionné"));
     saveMixAction_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
@@ -304,6 +307,7 @@ DawWindow::DawWindow(QWidget* parent)
     editToolBar->setMovable(false);
     editToolBar->setIconSize(QSize(20, 20));
     editToolBar->addAction(importAction_);
+    editToolBar->addAction(recordAction_);
     editToolBar->addAction(splitClipAction_);
     editToolBar->addAction(deleteClipAction_);
     editToolBar->addAction(undoAction_);
@@ -336,7 +340,12 @@ DawWindow::DawWindow(QWidget* parent)
     session_.clearHistory();
     rebuildTracks();
     loadSettings();
-    statusBar()->showMessage(tr("Importez un fichier audio pour créer un clip."));
+    viewStack_->setCurrentWidget(singleTrackView_);
+    viewModeAction_->setChecked(true);
+    viewModeAction_->setText(tr("Vue multipiste"));
+    importAction_->setEnabled(false);
+    updateUndoActions();
+    statusBar()->showMessage(tr("Ouvrez un fichier audio en vue monopiste."));
 }
 
 DawWindow::~DawWindow()
@@ -568,6 +577,10 @@ void DawWindow::removeTrack(std::uint64_t trackId)
 void DawWindow::toggleViewMode()
 {
     if (viewStack_ == nullptr || multiTrackView_ == nullptr || singleTrackView_ == nullptr) {
+        return;
+    }
+    if (recording_) {
+        statusBar()->showMessage(tr("Arrêtez l’enregistrement avant de changer de vue."));
         return;
     }
 
@@ -1189,6 +1202,64 @@ std::uint64_t DawWindow::trackIdAtGlobalPosition(const QPoint& position) const
     return 0;
 }
 
+void DawWindow::clearRecordingPreview()
+{
+    for (ClipLane* lane : lanes_) {
+        lane->clearRecordingPreview();
+    }
+    recordingPeaks_.clear();
+    recordingPreviewFrames_ = 0;
+    recordingChannels_ = 0;
+    recordingTrackId_ = 0;
+}
+
+void DawWindow::updateRecordingPreview()
+{
+#ifdef YAEE_HAS_PORTAUDIO
+    if (!recording_ || recordEngine_ == nullptr || recordingChannels_ == 0) {
+        return;
+    }
+
+    std::vector<float> samples;
+    recordEngine_->readNewSamples(samples);
+    if (samples.empty()) {
+        return;
+    }
+
+    const std::size_t channels = recordingChannels_;
+    const std::size_t firstFrame = recordingPreviewFrames_;
+    const std::size_t frameCount = samples.size() / channels;
+    for (std::size_t frame = 0; frame < frameCount; ++frame) {
+        const std::size_t block = (firstFrame + frame) / recordingPeakBlockFrames_;
+        if (recordingPeaks_.size() <= block) {
+            recordingPeaks_.push_back({std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()});
+        }
+        yaee::AudioPeak& peak = recordingPeaks_[block];
+        for (std::size_t channel = 0; channel < channels; ++channel) {
+            const float value = samples[frame * channels + channel];
+            peak.minimum = std::min(peak.minimum, value);
+            peak.maximum = std::max(peak.maximum, value);
+        }
+    }
+    recordingPreviewFrames_ += frameCount;
+    playheadFrame_ = recordingStartFrame_ + recordingPreviewFrames_;
+
+    const std::size_t visibleDuration = currentViewDuration();
+    if (visibleDuration > 0 && playheadFrame_ >= viewStartFrame_ + visibleDuration) {
+        viewStartFrame_ = playheadFrame_ >= visibleDuration ? playheadFrame_ - visibleDuration : 0;
+    }
+    updateTimelineView();
+    refreshPlayhead();
+
+    const std::vector<yaee::Track>& tracks = session_.tracks();
+    for (std::size_t index = 0; index < lanes_.size() && index < tracks.size(); ++index) {
+        lanes_[index]->setRecordingPreview(tracks[index].id, recordingStartFrame_, recordingPreviewFrames_,
+                                           tracks[index].id == recordingTrackId_ ? &recordingPeaks_ : nullptr,
+                                           recordingPeakBlockFrames_);
+    }
+#endif
+}
+
 void DawWindow::toggleRecording()
 {
     if (recordEngine_ == nullptr) {
@@ -1196,6 +1267,8 @@ void DawWindow::toggleRecording()
     }
 #ifdef YAEE_HAS_PORTAUDIO
     if (recording_) {
+        const std::uint64_t recordTrackId = recordingTrackId_;
+        const std::size_t startFrame = recordingStartFrame_;
         yaee::AudioBuffer buffer;
         std::string error;
         if (!recordEngine_->stop(&buffer, &error)) {
@@ -1203,14 +1276,17 @@ void DawWindow::toggleRecording()
             return;
         }
         recording_ = false;
+        clearRecordingPreview();
         recordButton_->setText(tr("Enregistrer"));
         recordButton_->setIcon(recordIcon());
+        recordAction_->setText(tr("Enregistrer"));
+        recordAction_->setIcon(recordIcon());
         if (buffer.isEmpty()) {
             statusBar()->showMessage(tr("Aucun audio enregistré."));
             return;
         }
 
-        std::uint64_t trackId = selectedTrackId_;
+        std::uint64_t trackId = recordTrackId;
         yaee::Track* selectedTrack = session_.track(trackId);
         if (selectedTrack == nullptr || selectedTrack->type != yaee::TrackType::Audio) {
             trackId = 0;
@@ -1227,21 +1303,32 @@ void DawWindow::toggleRecording()
 
         yaee::AudioClip clip;
         clip.name = "Enregistrement";
-        clip.startFrame = recordingStartFrame_;
-        clip.buffer = buffer;
+        clip.startFrame = startFrame;
+        clip.waveform = yaee::computeAudioPeaks(buffer, std::min<std::size_t>(2048, buffer.frameCount()));
+        clip.buffer = std::move(buffer);
         clip.volumeEnvelope = yaee::makeVolumeEnvelope(clip.buffer.frameCount(), clip.gain);
-        if (session_.addClip(trackId, std::move(clip)) == 0) {
+        const std::uint64_t clipId = session_.addClip(trackId, std::move(clip));
+        if (clipId == 0) {
             QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter l’enregistrement à cette piste."));
             return;
         }
         selectedTrackId_ = trackId;
+        selectedClipId_ = clipId;
         rebuildTracks();
         statusBar()->showMessage(tr("Enregistrement ajouté comme clip."));
         return;
     }
 
+    if (viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
+        toggleViewMode();
+        if (viewStack_->currentWidget() != multiTrackView_) {
+            return;
+        }
+    }
+
     std::string error;
     bool started = recordEngine_->start(inputDeviceIndex_, session_.sampleRate(), 2, &error);
+    const std::uint16_t channels = started ? 2 : 1;
     if (!started) {
         error.clear();
         started = recordEngine_->start(inputDeviceIndex_, session_.sampleRate(), 1, &error);
@@ -1250,11 +1337,32 @@ void DawWindow::toggleRecording()
         QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
         return;
     }
-    recording_ = true;
+
+    clearRecordingPreview();
+    recordingChannels_ = channels;
     recordingStartFrame_ = playheadFrame_;
+    recordingTrackId_ = selectedTrackId_;
+    yaee::Track* selectedTrack = session_.track(recordingTrackId_);
+    if (selectedTrack == nullptr || selectedTrack->type != yaee::TrackType::Audio) {
+        recordingTrackId_ = 0;
+        for (const yaee::Track& track : session_.tracks()) {
+            if (track.type == yaee::TrackType::Audio) {
+                recordingTrackId_ = track.id;
+                break;
+            }
+        }
+        if (recordingTrackId_ == 0) {
+            recordingTrackId_ = session_.addAudioTrack("Piste audio");
+            rebuildTracks();
+        }
+    }
+    recording_ = true;
     recordButton_->setText(tr("Arrêter"));
     recordButton_->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
+    recordAction_->setText(tr("Arrêter"));
+    recordAction_->setIcon(style()->standardIcon(QStyle::SP_MediaStop));
     statusBar()->showMessage(tr("Enregistrement en cours..."));
+    updateRecordingPreview();
 #endif
 }
 
@@ -1273,10 +1381,15 @@ void DawWindow::updateVuMeter()
     }
 #endif
     vuMeter_->setLevel(level);
+    updateRecordingPreview();
 }
 
 void DawWindow::togglePlay()
 {
+    if (recording_) {
+        statusBar()->showMessage(tr("Arrêtez l’enregistrement avant de lancer la lecture."));
+        return;
+    }
     if (playing_) {
         if (playbackEngine_ != nullptr) {
             playheadFrame_ = playbackEngine_->currentFrame();
@@ -1429,11 +1542,20 @@ void DawWindow::updateTimeCounter()
 std::size_t DawWindow::currentViewDuration() const
 {
     const std::size_t fullDuration = durationFrames();
+    const std::size_t minimum = std::max<std::size_t>(1, session_.sampleRate() / 100U);
+    if (recording_) {
+        const std::size_t referenceDuration = std::max(static_cast<std::size_t>(session_.sampleRate()) * 60U,
+                                                       session_.contentDurationFrames());
+        if (timelineZoom_ <= 1.0) {
+            return std::min(fullDuration, referenceDuration);
+        }
+        const std::size_t visible = referenceDuration / timelineZoom_;
+        return std::min(fullDuration, std::max(minimum, visible));
+    }
     if (timelineZoom_ <= 1.0) {
         return fullDuration;
     }
-    const std::size_t minimum = std::max<std::size_t>(1, session_.sampleRate() / 100U);
-    const std::size_t visible = static_cast<std::size_t>(fullDuration / timelineZoom_);
+    const std::size_t visible = fullDuration / timelineZoom_;
     return std::min(fullDuration, std::max(minimum, visible));
 }
 
@@ -1486,7 +1608,9 @@ void DawWindow::requestPlayhead(std::size_t frame)
 std::size_t DawWindow::durationFrames() const
 {
     const std::size_t minimum = static_cast<std::size_t>(session_.sampleRate()) * 60U;
-    return std::max(minimum, session_.contentDurationFrames());
+    const std::size_t recordingDuration = recording_
+        ? recordingStartFrame_ + recordingPreviewFrames_ : 0;
+    return std::max(minimum, std::max(session_.contentDurationFrames(), recordingDuration));
 }
 
 double DawWindow::framesPerTick() const

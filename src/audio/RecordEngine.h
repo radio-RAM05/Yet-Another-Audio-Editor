@@ -3,6 +3,7 @@
 #include "AudioBuffer.h"
 
 #include <cstdint>
+#include <cstddef>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -30,11 +31,13 @@ public:
 
     bool start(int deviceIndex, std::uint32_t sampleRate, std::uint16_t channels, std::string* error = nullptr);
     bool stop(AudioBuffer* buffer, std::string* error = nullptr);
+    std::size_t readNewSamples(std::vector<float>& destination);
     bool isRecording() const;
     float takePeak();
 
 private:
     mutable RecordState state_;
+    std::size_t readOffset_ = 0;
     void* stream_ = nullptr;
 };
 

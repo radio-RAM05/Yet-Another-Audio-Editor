@@ -100,6 +100,7 @@ bool RecordEngine::start(int deviceIndex, std::uint32_t sampleRate, std::uint16_
         return false;
     }
 
+    readOffset_ = 0;
     {
         std::lock_guard<std::mutex> lock(state_.mutex);
         state_.samples.clear();
@@ -181,6 +182,18 @@ bool RecordEngine::stop(AudioBuffer* buffer, std::string* error)
         state_.samples.clear();
     }
     return true;
+}
+
+std::size_t RecordEngine::readNewSamples(std::vector<float>& destination)
+{
+    std::lock_guard<std::mutex> lock(state_.mutex);
+    if (readOffset_ > state_.samples.size()) {
+        readOffset_ = 0;
+    }
+    const std::size_t count = state_.samples.size() - readOffset_;
+    destination.insert(destination.end(), state_.samples.begin() + readOffset_, state_.samples.end());
+    readOffset_ += count;
+    return count;
 }
 
 float RecordEngine::takePeak()

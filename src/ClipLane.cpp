@@ -40,6 +40,8 @@ void ClipLane::setTrack(const yaee::Track* track)
         selectionEndFrame_ = 0;
     }
     track_ = track;
+    recordingPeaks_ = nullptr;
+    recordingFrameCount_ = 0;
     selectedClipId_ = 0;
     dragging_ = false;
     dragMoved_ = false;
@@ -90,6 +92,25 @@ void ClipLane::setPlayheadFrame(std::size_t frame)
     update();
 }
 
+void ClipLane::setRecordingPreview(std::uint64_t trackId, std::size_t startFrame, std::size_t frameCount,
+                                   const std::vector<yaee::AudioPeak>* peaks, std::size_t peakBlockFrames)
+{
+    const bool active = track_ != nullptr && track_->id == trackId && peaks != nullptr && frameCount > 0
+        && peakBlockFrames > 0;
+    recordingPeaks_ = active ? peaks : nullptr;
+    recordingStartFrame_ = startFrame;
+    recordingFrameCount_ = active ? frameCount : 0;
+    recordingPeakBlockFrames_ = active ? peakBlockFrames : 1;
+    update();
+}
+
+void ClipLane::clearRecordingPreview()
+{
+    recordingPeaks_ = nullptr;
+    recordingFrameCount_ = 0;
+    update();
+}
+
 void ClipLane::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event);
@@ -109,6 +130,9 @@ void ClipLane::paintEvent(QPaintEvent* event)
                 continue;
             }
             paintAudioClip(painter, clip, start);
+        }
+        if (recordingPeaks_ != nullptr) {
+            paintRecordingPreview(painter);
         }
     } else {
         for (const yaee::MidiNote& note : track_->notes) {
@@ -298,6 +322,67 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
         painter.drawText(clipRect.adjusted(4, 0, -4, 0),
                          Qt::AlignLeft | Qt::AlignVCenter,
                          QString::fromStdString(clip.name));
+    }
+}
+
+void ClipLane::paintRecordingPreview(QPainter& painter)
+{
+    if (recordingPeaks_ == nullptr || recordingPeaks_->empty() || recordingFrameCount_ == 0
+        || recordingPeakBlockFrames_ == 0) {
+        return;
+    }
+
+    const std::size_t start = recordingStartFrame_;
+    const std::size_t end = start + recordingFrameCount_;
+    const int startX = xForFrame(start);
+    const int endX = xForFrame(end);
+    QRect clipRect(startX, 6, std::max(1, endX - startX), height() - 12);
+    painter.fillRect(clipRect, QColor(70, 130, 180));
+
+    const std::size_t viewEnd = viewStartFrame_ + durationFrames_;
+    const std::size_t visibleStart = std::max(start, viewStartFrame_);
+    const std::size_t visibleEnd = std::min(end, viewEnd);
+    if (visibleStart < visibleEnd) {
+        painter.setPen(QColor(230, 240, 255));
+        const int firstX = std::max(0, startX);
+        const int lastX = std::min(width(), startX + clipRect.width());
+        for (int x = firstX; x < lastX; ++x) {
+            const std::size_t timelineStart = frameAt(x);
+            const std::size_t timelineEnd = frameAt(x + 1);
+            if (timelineEnd <= start || timelineStart >= end) {
+                continue;
+            }
+            const std::size_t relativeStart = timelineStart > start ? timelineStart - start : 0;
+            const std::size_t relativeEnd = timelineEnd > start
+                ? std::min(recordingFrameCount_, timelineEnd - start) : 0;
+            const std::size_t blockStart = relativeStart / recordingPeakBlockFrames_;
+            const std::size_t blockEnd = std::min(recordingPeaks_->size(),
+                relativeEnd / recordingPeakBlockFrames_
+                    + (relativeEnd % recordingPeakBlockFrames_ == 0 ? 0 : 1));
+            if (blockStart >= blockEnd) {
+                continue;
+            }
+
+            yaee::AudioPeak peak{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
+            for (std::size_t block = blockStart; block < blockEnd; ++block) {
+                peak.minimum = std::min(peak.minimum, (*recordingPeaks_)[block].minimum);
+                peak.maximum = std::max(peak.maximum, (*recordingPeaks_)[block].maximum);
+            }
+            const auto toY = [&clipRect](float value) {
+                const float clamped = std::clamp(value, -1.0F, 1.0F);
+                return clipRect.y() + static_cast<int>((1.0F - (clamped + 1.0F) * 0.5F)
+                    * (clipRect.height() - 1));
+            };
+            painter.drawLine(x, toY(peak.maximum), x, toY(peak.minimum));
+        }
+    }
+
+    painter.setPen(QColor(160, 200, 240));
+    painter.drawRect(clipRect);
+    if (clipRect.width() > 40) {
+        painter.setPen(QColor(255, 255, 255));
+        painter.drawText(clipRect.adjusted(4, 0, -4, 0), Qt::AlignLeft | Qt::AlignVCenter,
+                         tr("Enregistrement"));
     }
 }
 

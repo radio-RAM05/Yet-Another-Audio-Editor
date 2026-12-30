@@ -80,6 +80,8 @@ private:
     yaee::AudioBuffer renderMix(std::size_t startFrame, std::size_t endFrame) const;
     void togglePlay();
     void toggleRecording();
+    void updateRecordingPreview();
+    void clearRecordingPreview();
     void stopPlayback();
     void advancePlayhead();
     void refreshPlayhead();
@@ -128,6 +130,11 @@ private:
     bool limiterEnabled_ = false;
     bool recording_ = false;
     std::size_t recordingStartFrame_ = 0;
+    std::vector<yaee::AudioPeak> recordingPeaks_;
+    std::size_t recordingPreviewFrames_ = 0;
+    std::size_t recordingPeakBlockFrames_ = 256;
+    std::uint16_t recordingChannels_ = 0;
+    std::uint64_t recordingTrackId_ = 0;
     QCheckBox* loopCheckBox_ = nullptr;
     QLabel* timeCounter_ = nullptr;
     int inputDeviceIndex_ = -1;

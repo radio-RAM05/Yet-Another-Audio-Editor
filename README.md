@@ -15,7 +15,7 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 ## Fondation DAW
 
 - interface sombre multitrack avec timeline et transport ;
-- vue monopiste intégrée commutable avec la vue multipiste via le bouton **Vue monopiste / Vue multipiste** ;
+- vue monopiste intégrée commutable avec la vue multipiste via le bouton **Vue monopiste / Vue multipiste**, affichée par défaut au démarrage ;
 - pistes audio et MIDI, clips audio et notes MIDI dans le modèle de session ;
 - import WAV/MP3 en arrière-plan avec forme d’onde mise en cache et résolution adaptative au zoom, sélection et déplacement des clips à la souris, y compris entre pistes audio ;
 - division et suppression des clips via le menu contextuel, la touche Suppr ou la touche S à la tête de lecture ;
@@ -33,7 +33,7 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 - zoom de la timeline avec la molette dans la règle et déplacement de la tête de lecture au clic sur un clip ;
 - réglages de l’application pour modifier les raccourcis clavier et choisir les périphériques audio ;
 
-L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. L’édition MIDI interactive reste à venir. La vue monopiste est intégrée à la fenêtre principale et peut être activée avec le bouton **Vue monopiste**.
+L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. Le début d’une prise bascule en vue multipiste, affiche la forme d’onde progressivement et fait défiler la timeline lorsque le curseur atteint le bord. L’édition MIDI interactive reste à venir. La vue monopiste est intégrée à la fenêtre principale et peut être activée avec le bouton **Vue monopiste**.
 
 ## Plugins VST3 (optionnel)
 

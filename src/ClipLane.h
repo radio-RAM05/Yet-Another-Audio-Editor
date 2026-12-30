@@ -30,6 +30,9 @@ public:
     void setSelection(std::size_t startFrame, std::size_t endFrame);
     void setFramesPerTick(double framesPerTick);
     void setPlayheadFrame(std::size_t frame);
+    void setRecordingPreview(std::uint64_t trackId, std::size_t startFrame, std::size_t frameCount,
+                             const std::vector<yaee::AudioPeak>* peaks, std::size_t peakBlockFrames);
+    void clearRecordingPreview();
 
 signals:
     void clipSelected(quint64 trackId, quint64 clipId);
@@ -70,6 +73,7 @@ private:
     void paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start);
     void paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& clip, const QRect& clipRect,
                              std::size_t displayStart, std::size_t sourceOffset, std::size_t length);
+    void paintRecordingPreview(QPainter& painter);
     std::size_t volumePointAt(const yaee::AudioClip& clip, const QPoint& position) const;
     void updateVolumePointTooltip(const QPoint& position);
     std::uint64_t clipAt(std::size_t frame) const;
@@ -80,6 +84,10 @@ private:
     std::size_t durationFrames_ = 1;
     double framesPerTick_ = 1.0;
     std::size_t playheadFrame_ = 0;
+    const std::vector<yaee::AudioPeak>* recordingPeaks_ = nullptr;
+    std::size_t recordingStartFrame_ = 0;
+    std::size_t recordingFrameCount_ = 0;
+    std::size_t recordingPeakBlockFrames_ = 1;
     std::uint64_t selectedClipId_ = 0;
     std::uint64_t draggedClipId_ = 0;
     std::size_t dragOffsetFrames_ = 0;
