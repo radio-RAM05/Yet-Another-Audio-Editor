@@ -546,15 +546,15 @@ void DawWindow::closeCurrentFile()
         QMessageBox box(QMessageBox::Warning, tr("Fermer le clip"),
                         tr("« %1 » a été modifié. Sauvegarder les modifications ?")
                             .arg(singleTrackView_->fileName()),
-                        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
-        box.setButtonText(QMessageBox::Save, tr("Sauver"));
-        box.setButtonText(QMessageBox::Discard, tr("Fermer sans sauver"));
-        box.setButtonText(QMessageBox::Cancel, tr("Annuler"));
-        const int choice = box.exec();
-        if (choice == QMessageBox::Cancel) {
+                        QMessageBox::NoButton, this);
+        QPushButton* saveButton = box.addButton(tr("Sauver"), QMessageBox::AcceptRole);
+        box.addButton(tr("Fermer sans sauver"), QMessageBox::DestructiveRole);
+        QPushButton* cancelButton = box.addButton(tr("Annuler"), QMessageBox::RejectRole);
+        box.exec();
+        if (box.clickedButton() == cancelButton || box.clickedButton() == nullptr) {
             return;
         }
-        if (choice == QMessageBox::Save && !singleTrackView_->saveFile()) {
+        if (box.clickedButton() == saveButton && !singleTrackView_->saveFile()) {
             return;
         }
     }
