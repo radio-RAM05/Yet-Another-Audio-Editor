@@ -38,7 +38,7 @@ cmake -S . -B build -DYAEE_ENABLE_VST3=ON -DVST3_SDK_PATH=/chemin/vers/vst3sdk
 
 Sous MSYS2, utilisez un chemin Windows sur une seule ligne, par exemple `-DVST3_SDK_PATH=C:/Users/User/Documents/vst3sdk`.
 
-Le menu **Plugins → Plugins VST3...** permet de scanner les dossiers standards ou un dossier choisi, de charger ou décharger un plugin et de modifier ses paramètres. Le scan se fait en arrière-plan pour conserver une interface réactive. Le traitement hors ligne actuel prend en charge les effets VST3 mono ou stéréo avec une entrée audio et une sortie audio ; l’effet chargé est appliqué aux clips au démarrage de la lecture. Les configurations de bus plus complexes et les plugins VST2 ne sont pas pris en charge pour le moment.
+Le menu **Plugins → Plugins VST3...** permet de scanner les dossiers standards ou un dossier choisi, de charger ou décharger un plugin et de modifier ses paramètres. Le bouton **Interface** ouvre la vue graphique native du plugin dans le dialogue ; **Paramètres** permet de revenir à la liste de ses contrôles. Le scan se fait en arrière-plan pour conserver une interface réactive. Le traitement hors ligne actuel prend en charge les effets VST3 mono ou stéréo avec une entrée audio et une sortie audio ; l’effet chargé est appliqué aux clips au démarrage de la lecture. Les configurations de bus plus complexes et les plugins VST2 ne sont pas pris en charge pour le moment.
 
 ## Compilation et tests
 

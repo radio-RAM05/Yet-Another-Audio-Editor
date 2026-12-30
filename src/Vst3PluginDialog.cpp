@@ -1,5 +1,7 @@
 #include "Vst3PluginDialog.h"
 
+#include "vst/Vst3EditorView.h"
+
 #include <QAbstractItemView>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -11,6 +13,8 @@
 #include <QListWidgetItem>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QResizeEvent>
+#include <QStackedWidget>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
@@ -33,10 +37,15 @@ Vst3PluginDialog::Vst3PluginDialog(std::shared_ptr<yaee::Vst3Host> host, QWidget
     scanDirectoryButton_ = new QPushButton(tr("Scanner un dossier..."), this);
     loadButton_ = new QPushButton(tr("Charger"), this);
     unloadButton_ = new QPushButton(tr("Décharger"), this);
+    openEditorButton_ = new QPushButton(tr("Interface"), this);
+    parametersButton_ = new QPushButton(tr("Paramètres"), this);
+    parametersButton_->setEnabled(false);
     buttons->addWidget(scanDefaultButton_);
     buttons->addWidget(scanDirectoryButton_);
     buttons->addWidget(loadButton_);
     buttons->addWidget(unloadButton_);
+    buttons->addWidget(openEditorButton_);
+    buttons->addWidget(parametersButton_);
     buttons->addStretch();
     layout->addLayout(buttons);
 
@@ -52,7 +61,14 @@ Vst3PluginDialog::Vst3PluginDialog(std::shared_ptr<yaee::Vst3Host> host, QWidget
     parameterTable_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     parameterTable_->verticalHeader()->setVisible(false);
     parameterTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    layout->addWidget(parameterTable_, 1);
+
+    detailsStack_ = new QStackedWidget(this);
+    detailsStack_->addWidget(parameterTable_);
+    editorContainer_ = new QWidget(detailsStack_);
+    editorContainer_->setAttribute(Qt::WA_NativeWindow);
+    editorContainer_->installEventFilter(this);
+    detailsStack_->addWidget(editorContainer_);
+    layout->addWidget(detailsStack_, 1);
 
     statusLabel_ = new QLabel(this);
     statusLabel_->setWordWrap(true);
@@ -62,8 +78,15 @@ Vst3PluginDialog::Vst3PluginDialog(std::shared_ptr<yaee::Vst3Host> host, QWidget
     connect(scanDirectoryButton_, &QPushButton::clicked, this, [this] { scanDirectory(); });
     connect(loadButton_, &QPushButton::clicked, this, [this] { loadSelected(); });
     connect(unloadButton_, &QPushButton::clicked, this, [this] { unloadPlugin(); });
+    connect(openEditorButton_, &QPushButton::clicked, this, [this] { openEditor(); });
+    connect(parametersButton_, &QPushButton::clicked, this, [this] { showParameters(); });
 
     scanDefault();
+}
+
+Vst3PluginDialog::~Vst3PluginDialog()
+{
+    closeEditor();
 }
 
 void Vst3PluginDialog::scanDefault()
@@ -86,6 +109,7 @@ void Vst3PluginDialog::startScan(bool defaultDirectory, const std::string& direc
     if (scanInProgress_) {
         return;
     }
+    closeEditor();
     setScanInProgress(true);
     statusLabel_->setText(tr("Scan des plugins VST3 en cours..."));
 
@@ -123,6 +147,8 @@ void Vst3PluginDialog::setScanInProgress(bool inProgress)
     scanDirectoryButton_->setEnabled(!inProgress);
     loadButton_->setEnabled(!inProgress);
     unloadButton_->setEnabled(!inProgress);
+    openEditorButton_->setEnabled(!inProgress);
+    parametersButton_->setEnabled(false);
 }
 
 void Vst3PluginDialog::loadSelected()
@@ -133,10 +159,12 @@ void Vst3PluginDialog::loadSelected()
         return;
     }
 
+    closeEditor();
     std::string error;
     if (!host_->load(plugins_[static_cast<std::size_t>(row)], &error)) {
         statusLabel_->setText(QString::fromStdString(error));
         QMessageBox::warning(this, tr("Erreur VST3"), QString::fromStdString(error));
+        refreshParameters();
         return;
     }
 
@@ -147,9 +175,97 @@ void Vst3PluginDialog::loadSelected()
 
 void Vst3PluginDialog::unloadPlugin()
 {
+    closeEditor();
     host_->unload();
     statusLabel_->setText(tr("Plugin VST3 déchargé."));
     refreshParameters();
+}
+
+void Vst3PluginDialog::openEditor()
+{
+    if (scanInProgress_) {
+        return;
+    }
+    if (editorView_ && editorView_->isAttached()) {
+        detailsStack_->setCurrentWidget(editorContainer_);
+        openEditorButton_->setEnabled(false);
+        parametersButton_->setEnabled(true);
+        return;
+    }
+
+    closeEditor();
+    std::string error;
+    std::shared_ptr<yaee::Vst3EditorView> view = host_->createEditorView(&error);
+    if (!view || !view->isValid()) {
+        if (error.empty()) {
+            error = "Cette interface VST3 n’est pas disponible.";
+        }
+        statusLabel_->setText(QString::fromStdString(error));
+        QMessageBox::warning(this, tr("Interface VST3"), QString::fromStdString(error));
+        refreshParameters();
+        return;
+    }
+
+    editorView_ = std::move(view);
+    editorView_->setResizeHandler([this](int width, int height) {
+        if (editorContainer_ != nullptr) {
+            editorContainer_->resize(width, height);
+        }
+    });
+
+    int width = 640;
+    int height = 480;
+    if (!editorView_->size(width, height) || width <= 0 || height <= 0) {
+        width = 640;
+        height = 480;
+    }
+    editorContainer_->resize(width, height);
+    detailsStack_->setCurrentWidget(editorContainer_);
+    editorContainer_->show();
+
+    void* parent = reinterpret_cast<void*>(editorContainer_->winId());
+    if (!editorView_->attach(parent, yaee::Vst3EditorView::nativePlatformType(), &error)) {
+        statusLabel_->setText(QString::fromStdString(error));
+        QMessageBox::warning(this, tr("Interface VST3"), QString::fromStdString(error));
+        closeEditor();
+        return;
+    }
+
+    openEditorButton_->setEnabled(false);
+    parametersButton_->setEnabled(true);
+    editorContainer_->setFocus();
+}
+
+void Vst3PluginDialog::showParameters()
+{
+    closeEditor();
+}
+
+void Vst3PluginDialog::closeEditor()
+{
+    if (editorView_) {
+        editorView_->detach();
+        editorView_.reset();
+    }
+    if (detailsStack_ != nullptr && parameterTable_ != nullptr) {
+        detailsStack_->setCurrentWidget(parameterTable_);
+    }
+    if (openEditorButton_ != nullptr) {
+        openEditorButton_->setEnabled(!scanInProgress_ && host_ && host_->isLoaded());
+    }
+    if (parametersButton_ != nullptr) {
+        parametersButton_->setEnabled(false);
+    }
+}
+
+bool Vst3PluginDialog::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == editorContainer_ && event->type() == QEvent::Resize && editorView_
+        && editorView_->isAttached()) {
+        const auto* resizeEvent = static_cast<QResizeEvent*>(event);
+        editorView_->resize(resizeEvent->size().width(), resizeEvent->size().height());
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void Vst3PluginDialog::refreshPluginList()
@@ -178,7 +294,15 @@ void Vst3PluginDialog::refreshPluginList()
 void Vst3PluginDialog::refreshParameters()
 {
     parameterTable_->setRowCount(0);
-    if (!host_->isLoaded()) {
+    const bool loaded = host_->isLoaded();
+    const bool editorAttached = editorView_ && editorView_->isAttached();
+    if (openEditorButton_ != nullptr) {
+        openEditorButton_->setEnabled(!scanInProgress_ && loaded && !editorAttached);
+    }
+    if (parametersButton_ != nullptr) {
+        parametersButton_->setEnabled(editorAttached);
+    }
+    if (!loaded) {
         return;
     }
 
