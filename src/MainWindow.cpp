@@ -5,6 +5,7 @@
 #include <QAction>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMenu>
@@ -15,7 +16,9 @@
 #include <QWidget>
 
 #include <cstddef>
+#include <algorithm>
 #include <string>
+#include <utility>
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
@@ -85,20 +88,6 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     toolBar->addSeparator();
-    fadeInAction_ = toolBar->addAction(tr("Fondu entran&t"));
-    connect(fadeInAction_, &QAction::triggered, this, [this] {
-        engine_.fadeIn();
-        dirty_ = true;
-        refresh();
-    });
-
-    fadeOutAction_ = toolBar->addAction(tr("Fondu sor&tant"));
-    connect(fadeOutAction_, &QAction::triggered, this, [this] {
-        engine_.fadeOut();
-        dirty_ = true;
-        refresh();
-    });
-
     normalizationSpinBox_ = new QDoubleSpinBox(this);
     normalizationSpinBox_->setRange(-60.0, 0.0);
     normalizationSpinBox_->setDecimals(1);
@@ -114,11 +103,25 @@ MainWindow::MainWindow(QWidget* parent)
         refresh();
     });
 
+    auto* limiterButton = toolBar->addAction(tr("Limiter..."));
+    connect(limiterButton, &QAction::triggered, this, [this] { emit limiterRequested(); });
+    auto* compressorButton = toolBar->addAction(tr("Compression..."));
+    connect(compressorButton, &QAction::triggered, this, [this] { emit compressorRequested(); });
+    auto* equalizerButton = toolBar->addAction(tr("Equaliseur 16 bandes..."));
+    connect(equalizerButton, &QAction::triggered, this, [this] { emit equalizerRequested(); });
+    auto* vstButton = toolBar->addAction(tr("Plugin VST3..."));
+    connect(vstButton, &QAction::triggered, this, [this] { emit vstRequested(); });
+
     connect(waveform_, &WaveformWidget::selectionChanged, this,
             [this](quint64 start, quint64 end) {
                 engine_.setSelection(static_cast<std::size_t>(start), static_cast<std::size_t>(end));
                 updateActions();
             });
+    connect(waveform_, &WaveformWidget::volumeEnvelopeChanged, this, [this] {
+        volumeEnvelope_ = waveform_->volumeEnvelope();
+        dirty_ = true;
+        emit contentChanged();
+    });
 
     refresh();
 }
@@ -137,16 +140,44 @@ void MainWindow::setEmbedded(bool embedded)
     }
 }
 
-void MainWindow::setBuffer(const yaee::AudioBuffer& buffer)
+void MainWindow::setBuffer(const yaee::AudioBuffer& buffer, const QString& name)
 {
+    if (!name.isEmpty()) {
+        fileName_ = name;
+    }
     engine_.setBuffer(buffer);
+    volumeEnvelope_ = yaee::makeVolumeEnvelope(buffer.frameCount(), 1.0F);
     dirty_ = false;
+    refresh();
+}
+
+void MainWindow::applyBuffer(const yaee::AudioBuffer& buffer)
+{
+    engine_.replaceBuffer(buffer);
+    dirty_ = true;
     refresh();
 }
 
 const yaee::AudioBuffer& MainWindow::buffer() const
 {
     return engine_.buffer();
+}
+
+yaee::AudioBuffer MainWindow::bufferWithEnvelope() const
+{
+    if (!hasBuffer()) {
+        return {};
+    }
+    std::vector<float> samples = engine_.buffer().samples();
+    const std::size_t frames = engine_.buffer().frameCount();
+    const std::uint16_t channels = engine_.buffer().channels();
+    for (std::size_t frame = 0; frame < frames; ++frame) {
+        const float gain = yaee::volumeGainAt(volumeEnvelope_, frame, 1.0F);
+        for (std::uint16_t channel = 0; channel < channels; ++channel) {
+            samples[frame * channels + channel] *= gain;
+        }
+    }
+    return yaee::AudioBuffer(engine_.buffer().sampleRate(), channels, std::move(samples));
 }
 
 bool MainWindow::hasBuffer() const
@@ -157,6 +188,28 @@ bool MainWindow::hasBuffer() const
 bool MainWindow::isDirty() const
 {
     return dirty_;
+}
+
+void MainWindow::setVolumeEnvelope(const std::vector<yaee::VolumePoint>& envelope)
+{
+    volumeEnvelope_ = envelope;
+    fitVolumeEnvelope();
+    waveform_->setVolumeEnvelope(volumeEnvelope_);
+}
+
+const std::vector<yaee::VolumePoint>& MainWindow::volumeEnvelope() const
+{
+    return volumeEnvelope_;
+}
+
+void MainWindow::setPlayheadFrame(std::size_t frame)
+{
+    waveform_->setPlayheadFrame(frame);
+}
+
+QString MainWindow::fileName() const
+{
+    return fileName_;
 }
 
 void MainWindow::undo()
@@ -208,7 +261,10 @@ void MainWindow::openFile()
         QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
         return;
     }
+    fileName_ = QFileInfo(path).fileName();
+    volumeEnvelope_ = yaee::makeVolumeEnvelope(engine_.buffer().frameCount(), 1.0F);
     dirty_ = true;
+    emit fileOpened(fileName_);
     refresh();
 }
 
@@ -237,17 +293,48 @@ void MainWindow::saveFile()
     }
 
     std::string error;
+    yaee::EditorEngine output;
+    output.setBuffer(bufferWithEnvelope());
     const bool saved = mp3
-        ? engine_.saveMp3(path.toStdString(), &error)
-        : engine_.saveWav(path.toStdString(), &error);
+        ? output.saveMp3(path.toStdString(), &error)
+        : output.saveWav(path.toStdString(), &error);
     if (!saved) {
         QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
     }
 }
 
+void MainWindow::fitVolumeEnvelope()
+{
+    const std::size_t frames = engine_.buffer().frameCount();
+    if (frames == 0) {
+        volumeEnvelope_.clear();
+        return;
+    }
+    if (volumeEnvelope_.empty()) {
+        volumeEnvelope_ = yaee::makeVolumeEnvelope(frames, 1.0F);
+        return;
+    }
+    for (yaee::VolumePoint& point : volumeEnvelope_) {
+        point.frame = std::min(point.frame, frames);
+        point.gain = std::clamp(point.gain, 0.0F, 1.0F);
+    }
+    std::sort(volumeEnvelope_.begin(), volumeEnvelope_.end(), [](const yaee::VolumePoint& left,
+                                                                  const yaee::VolumePoint& right) {
+        return left.frame < right.frame;
+    });
+    if (volumeEnvelope_.front().frame > 0) {
+        volumeEnvelope_.insert(volumeEnvelope_.begin(), yaee::VolumePoint{0, volumeEnvelope_.front().gain});
+    }
+    if (volumeEnvelope_.back().frame < frames) {
+        volumeEnvelope_.push_back(yaee::VolumePoint{frames, volumeEnvelope_.back().gain});
+    }
+}
+
 void MainWindow::refresh()
 {
+    fitVolumeEnvelope();
     waveform_->setBuffer(engine_.hasBuffer() ? &engine_.buffer() : nullptr);
+    waveform_->setVolumeEnvelope(volumeEnvelope_);
     const auto selection = engine_.selection();
     waveform_->setSelection(selection.first, selection.second);
 
@@ -261,6 +348,7 @@ void MainWindow::refresh()
     }
     updateActions();
     emit historyChanged();
+    emit contentChanged();
 }
 
 void MainWindow::updateActions()
@@ -274,8 +362,6 @@ void MainWindow::updateActions()
     undoAction_->setEnabled(engine_.canUndo());
     redoAction_->setEnabled(engine_.canRedo());
     selectAllAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
-    fadeInAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
-    fadeOutAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
     normalizeAction_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
     normalizationSpinBox_->setEnabled(hasBuffer && !engine_.buffer().isEmpty());
 }

@@ -19,6 +19,10 @@ add_library(yaee_core
     src/audio/PlaybackEngine.h
     src/audio/EditorEngine.cpp
     src/audio/EditorEngine.h
+    src/audio/Compressor.cpp
+    src/audio/Compressor.h
+    src/audio/GraphicEq.cpp
+    src/audio/GraphicEq.h
     src/audio/Limiter.cpp
     src/audio/Limiter.h
     src/audio/Mp3File.h
@@ -159,6 +163,8 @@ if(YAEE_BUILD_GUI)
             src/AppSettingsDialog.h
             src/DawWindow.cpp
             src/DawWindow.h
+            src/EffectDialogs.cpp
+            src/EffectDialogs.h
             src/LimiterDialog.cpp
             src/LimiterDialog.h
             src/ClipLane.cpp

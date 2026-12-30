@@ -3,6 +3,9 @@
 #include "audio/EditorEngine.h"
 
 #include <QMainWindow>
+#include <QString>
+
+#include <vector>
 
 class QAction;
 class QDoubleSpinBox;
@@ -17,8 +20,10 @@ public:
     explicit MainWindow(QWidget* parent = nullptr);
 
     void setEmbedded(bool embedded);
-    void setBuffer(const yaee::AudioBuffer& buffer);
+    void setBuffer(const yaee::AudioBuffer& buffer, const QString& name = QString());
+    void applyBuffer(const yaee::AudioBuffer& buffer);
     const yaee::AudioBuffer& buffer() const;
+    yaee::AudioBuffer bufferWithEnvelope() const;
     bool hasBuffer() const;
     bool isDirty() const;
     void undo();
@@ -27,13 +32,24 @@ public:
     bool canRedo() const;
     void openFile();
     void saveFile();
+    void setVolumeEnvelope(const std::vector<yaee::VolumePoint>& envelope);
+    const std::vector<yaee::VolumePoint>& volumeEnvelope() const;
+    void setPlayheadFrame(std::size_t frame);
+    QString fileName() const;
 
 signals:
     void historyChanged();
+    void contentChanged();
+    void fileOpened(const QString& name);
+    void limiterRequested();
+    void compressorRequested();
+    void equalizerRequested();
+    void vstRequested();
 
 private:
     void refresh();
     void updateActions();
+    void fitVolumeEnvelope();
 
     yaee::EditorEngine engine_;
     WaveformWidget* waveform_ = nullptr;
@@ -46,9 +62,9 @@ private:
     QAction* undoAction_ = nullptr;
     QAction* redoAction_ = nullptr;
     QAction* selectAllAction_ = nullptr;
-    QAction* fadeInAction_ = nullptr;
-    QAction* fadeOutAction_ = nullptr;
     QAction* normalizeAction_ = nullptr;
     QDoubleSpinBox* normalizationSpinBox_ = nullptr;
+    std::vector<yaee::VolumePoint> volumeEnvelope_;
+    QString fileName_ = QStringLiteral("Fichier monopiste");
     bool dirty_ = false;
 };

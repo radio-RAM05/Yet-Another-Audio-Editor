@@ -101,6 +101,19 @@ void EditorEngine::setBuffer(AudioBuffer buffer)
     cursor_ = 0;
 }
 
+void EditorEngine::replaceBuffer(AudioBuffer buffer)
+{
+    if (!hasBuffer()) {
+        setBuffer(std::move(buffer));
+        return;
+    }
+    pushUndo();
+    buffer_ = std::move(buffer);
+    selectionStart_ = 0;
+    selectionEnd_ = 0;
+    cursor_ = 0;
+}
+
 const AudioBuffer& EditorEngine::buffer() const
 {
     return buffer_;

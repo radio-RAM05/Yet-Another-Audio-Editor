@@ -5,9 +5,11 @@
 #include <QPaintEvent>
 #include <QPalette>
 #include <QSizePolicy>
+#include <QString>
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 WaveformWidget::WaveformWidget(QWidget* parent)
     : QWidget(parent)
@@ -23,6 +25,7 @@ void WaveformWidget::setBuffer(const yaee::AudioBuffer* buffer)
     selectionStart_ = 0;
     selectionEnd_ = 0;
     dragging_ = false;
+    volumeDragging_ = false;
     update();
 }
 
@@ -38,6 +41,77 @@ void WaveformWidget::setSelection(std::size_t start, std::size_t end)
     selectionStart_ = start;
     selectionEnd_ = end;
     update();
+}
+
+void WaveformWidget::setVolumeEnvelope(const std::vector<yaee::VolumePoint>& envelope)
+{
+    volumeEnvelope_ = envelope;
+    update();
+}
+
+const std::vector<yaee::VolumePoint>& WaveformWidget::volumeEnvelope() const
+{
+    return volumeEnvelope_;
+}
+
+void WaveformWidget::setPlayheadFrame(std::size_t frame)
+{
+    if (playheadFrame_ == frame) {
+        return;
+    }
+    playheadFrame_ = frame;
+    update();
+}
+
+int WaveformWidget::envelopeY(float gain) const
+{
+    const float clamped = std::clamp(gain, 0.0F, 1.0F);
+    return height() - 1 - static_cast<int>(clamped * std::max(1, height() - 1));
+}
+
+std::size_t WaveformWidget::volumePointAt(const QPoint& position) const
+{
+    for (std::size_t index = 0; index < volumeEnvelope_.size(); ++index) {
+        const yaee::VolumePoint& point = volumeEnvelope_[index];
+        const int x = xForFrame(point.frame);
+        const int y = envelopeY(point.gain);
+        if (std::abs(position.x() - x) <= 6 && std::abs(position.y() - y) <= 6) {
+            return index;
+        }
+    }
+    return std::numeric_limits<std::size_t>::max();
+}
+
+bool WaveformWidget::envelopeLineAt(const QPoint& position) const
+{
+    if (buffer_ == nullptr || buffer_->isEmpty() || volumeEnvelope_.empty()) {
+        return false;
+    }
+    const std::size_t frame = frameAt(position.x());
+    if (frame >= buffer_->frameCount()) {
+        return false;
+    }
+    const float gain = yaee::volumeGainAt(volumeEnvelope_, frame, 1.0F);
+    return std::abs(position.y() - envelopeY(gain)) <= 5;
+}
+
+void WaveformWidget::updateVolumeTooltip(const QPoint& position)
+{
+    float gain = 0.0F;
+    if (volumeDragging_) {
+        gain = dragVolumeGain_;
+    } else {
+        const std::size_t index = volumePointAt(position);
+        if (index == std::numeric_limits<std::size_t>::max()) {
+            setToolTip(QString());
+            return;
+        }
+        gain = volumeEnvelope_[index].gain;
+    }
+    const QString level = gain <= 0.0F
+        ? QStringLiteral("-∞")
+        : QString::number(20.0 * std::log10(static_cast<double>(gain)), 'f', 1);
+    setToolTip(tr("Niveau : %1 dB").arg(level));
 }
 
 void WaveformWidget::paintEvent(QPaintEvent* event)
@@ -84,23 +158,108 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
         }
         painter.drawLine(x, toY(maximum), x, toY(minimum));
     }
+
+    if (!volumeEnvelope_.empty()) {
+        painter.setPen(QPen(QColor(255, 200, 80), 2));
+        for (std::size_t index = 1; index < volumeEnvelope_.size(); ++index) {
+            const yaee::VolumePoint& previous = volumeEnvelope_[index - 1];
+            const yaee::VolumePoint& point = volumeEnvelope_[index];
+            painter.drawLine(xForFrame(previous.frame), envelopeY(previous.gain),
+                             xForFrame(point.frame), envelopeY(point.gain));
+        }
+        painter.setPen(QPen(QColor(255, 220, 120), 1));
+        painter.setBrush(QColor(255, 200, 80));
+        for (const yaee::VolumePoint& point : volumeEnvelope_) {
+            const int x = xForFrame(point.frame);
+            const int y = envelopeY(point.gain);
+            painter.drawRect(x - 3, y - 3, 6, 6);
+        }
+        painter.setBrush(Qt::NoBrush);
+    }
+
+    painter.setPen(QColor(240, 80, 80));
+    painter.drawLine(xForFrame(std::min(playheadFrame_, buffer_->frameCount())), 0,
+                     xForFrame(std::min(playheadFrame_, buffer_->frameCount())), height());
 }
 
 void WaveformWidget::mousePressEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton && buffer_ != nullptr && !buffer_->isEmpty()) {
-        dragging_ = true;
-        dragAnchor_ = frameAt(event->pos().x());
-        setSelection(dragAnchor_, dragAnchor_);
-        emit selectionChanged(dragAnchor_, dragAnchor_);
+    if (event->button() != Qt::LeftButton || buffer_ == nullptr || buffer_->isEmpty()) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
+
+    const std::size_t pointIndex = volumePointAt(event->pos());
+    if (pointIndex != std::numeric_limits<std::size_t>::max()) {
+        volumeDragging_ = true;
+        volumePointIndex_ = pointIndex;
+        dragVolumeFrame_ = volumeEnvelope_[pointIndex].frame;
+        dragVolumeGain_ = volumeEnvelope_[pointIndex].gain;
+        dragOrigin_ = event->pos();
+        update();
         event->accept();
         return;
     }
-    QWidget::mousePressEvent(event);
+
+    if (envelopeLineAt(event->pos())) {
+        const std::size_t frame = frameAt(event->pos().x());
+        const float gain = yaee::volumeGainAt(volumeEnvelope_, frame, 1.0F);
+        const auto point = std::lower_bound(volumeEnvelope_.begin(), volumeEnvelope_.end(), frame,
+                                            [](const yaee::VolumePoint& item, std::size_t value) {
+            return item.frame < value;
+        });
+        if (point != volumeEnvelope_.end() && point->frame == frame) {
+            point->gain = gain;
+            volumePointIndex_ = static_cast<std::size_t>(point - volumeEnvelope_.begin());
+        } else {
+            volumePointIndex_ = static_cast<std::size_t>(volumeEnvelope_.insert(point,
+                yaee::VolumePoint{frame, gain}) - volumeEnvelope_.begin());
+        }
+        volumeDragging_ = true;
+        dragVolumeFrame_ = frame;
+        dragVolumeGain_ = gain;
+        dragOrigin_ = event->pos();
+        update();
+        event->accept();
+        return;
+    }
+
+    dragging_ = true;
+    dragAnchor_ = frameAt(event->pos().x());
+    setSelection(dragAnchor_, dragAnchor_);
+    emit selectionChanged(dragAnchor_, dragAnchor_);
+    event->accept();
 }
 
 void WaveformWidget::mouseMoveEvent(QMouseEvent* event)
 {
+    if (volumeDragging_ && buffer_ != nullptr && volumePointIndex_ < volumeEnvelope_.size()) {
+        std::size_t lowerFrame = 0;
+        std::size_t upperFrame = buffer_->frameCount();
+        if (volumePointIndex_ > 0) {
+            const std::size_t previous = volumeEnvelope_[volumePointIndex_ - 1].frame;
+            lowerFrame = previous < upperFrame ? previous + 1 : previous;
+        }
+        if (volumePointIndex_ + 1 < volumeEnvelope_.size()) {
+            const std::size_t next = volumeEnvelope_[volumePointIndex_ + 1].frame;
+            upperFrame = std::min(upperFrame, next == 0 ? 0 : next - 1);
+        }
+        const std::size_t frame = frameAt(event->pos().x());
+        dragVolumeFrame_ = lowerFrame <= upperFrame
+            ? std::clamp(frame, lowerFrame, upperFrame) : volumeEnvelope_[volumePointIndex_].frame;
+        const float gain = static_cast<float>(height() - 1 - event->pos().y()) / std::max(1, height() - 1);
+        dragVolumeGain_ = std::clamp(gain, 0.0F, 1.0F);
+        volumeEnvelope_[volumePointIndex_].frame = dragVolumeFrame_;
+        volumeEnvelope_[volumePointIndex_].gain = dragVolumeGain_;
+        updateVolumeTooltip(event->pos());
+        update();
+        event->accept();
+        return;
+    }
+
+    if (!dragging_) {
+        updateVolumeTooltip(event->pos());
+    }
     if (dragging_) {
         const std::size_t current = frameAt(event->pos().x());
         setSelection(std::min(dragAnchor_, current), std::max(dragAnchor_, current));
@@ -113,6 +272,14 @@ void WaveformWidget::mouseMoveEvent(QMouseEvent* event)
 
 void WaveformWidget::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton && volumeDragging_) {
+        volumeDragging_ = false;
+        emit volumeEnvelopeChanged();
+        updateVolumeTooltip(event->pos());
+        update();
+        event->accept();
+        return;
+    }
     if (dragging_ && event->button() == Qt::LeftButton) {
         const std::size_t current = frameAt(event->pos().x());
         setSelection(std::min(dragAnchor_, current), std::max(dragAnchor_, current));
@@ -138,6 +305,7 @@ int WaveformWidget::xForFrame(std::size_t frame) const
     if (buffer_ == nullptr || buffer_->isEmpty() || width() <= 1) {
         return 0;
     }
+    frame = std::min(frame, buffer_->frameCount());
     const double ratio = static_cast<double>(frame) / buffer_->frameCount();
     return static_cast<int>(std::lround(ratio * (width() - 1)));
 }

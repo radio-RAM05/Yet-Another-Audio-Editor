@@ -3,9 +3,11 @@
 #include "audio/AudioBuffer.h"
 
 #include <QtGlobal>
+#include <QPoint>
 #include <QWidget>
 
 #include <cstddef>
+#include <vector>
 
 class WaveformWidget : public QWidget
 {
@@ -16,9 +18,13 @@ public:
 
     void setBuffer(const yaee::AudioBuffer* buffer);
     void setSelection(std::size_t start, std::size_t end);
+    void setVolumeEnvelope(const std::vector<yaee::VolumePoint>& envelope);
+    const std::vector<yaee::VolumePoint>& volumeEnvelope() const;
+    void setPlayheadFrame(std::size_t frame);
 
 signals:
     void selectionChanged(quint64 start, quint64 end);
+    void volumeEnvelopeChanged();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -29,10 +35,21 @@ protected:
 private:
     std::size_t frameAt(int x) const;
     int xForFrame(std::size_t frame) const;
+    int envelopeY(float gain) const;
+    std::size_t volumePointAt(const QPoint& position) const;
+    bool envelopeLineAt(const QPoint& position) const;
+    void updateVolumeTooltip(const QPoint& position);
 
     const yaee::AudioBuffer* buffer_ = nullptr;
     std::size_t selectionStart_ = 0;
     std::size_t selectionEnd_ = 0;
     std::size_t dragAnchor_ = 0;
     bool dragging_ = false;
+    std::vector<yaee::VolumePoint> volumeEnvelope_;
+    std::size_t playheadFrame_ = 0;
+    bool volumeDragging_ = false;
+    std::size_t volumePointIndex_ = 0;
+    std::size_t dragVolumeFrame_ = 0;
+    float dragVolumeGain_ = 1.0F;
+    QPoint dragOrigin_;
 };

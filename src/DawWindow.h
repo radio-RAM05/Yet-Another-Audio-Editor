@@ -2,6 +2,8 @@
 
 #include "daw/Session.h"
 #include "audio/Limiter.h"
+#include "audio/Compressor.h"
+#include "audio/GraphicEq.h"
 
 #include <QMainWindow>
 #include <QPoint>
@@ -18,8 +20,10 @@ class MainWindow;
 class QAction;
 class QCheckBox;
 class QLabel;
+class QListWidget;
 class QPushButton;
 class QStackedWidget;
+class QTabWidget;
 class QTimer;
 class QVBoxLayout;
 
@@ -41,6 +45,15 @@ struct AudioImportResult
     std::vector<yaee::AudioPeak> waveform;
     std::string error;
     bool loaded = false;
+};
+
+struct LoadedAudioFile
+{
+    std::uint64_t id = 0;
+    QString name;
+    yaee::AudioBuffer buffer;
+    std::vector<yaee::AudioPeak> waveform;
+    std::vector<yaee::VolumePoint> volumeEnvelope;
 };
 
 class DawWindow : public QMainWindow
@@ -94,6 +107,16 @@ private:
     std::uint64_t trackIdAtGlobalPosition(const QPoint& position) const;
     std::size_t durationFrames() const;
     double framesPerTick() const;
+    QWidget* createSidePanel();
+    void refreshFileList();
+    void refreshActivePluginsList();
+    void onFileSelectionChanged();
+    void onSingleTrackContentChanged();
+    void onSingleTrackFileOpened(const QString& filePath);
+    void addCurrentFileToMix();
+    void openCompressorDialog();
+    void openEqualizerDialog();
+    void openVstDialog();
 
     yaee::Session session_;
     QStackedWidget* viewStack_ = nullptr;
@@ -148,4 +171,14 @@ private:
     bool hasSelection_ = false;
     std::size_t selectionStartFrame_ = 0;
     std::size_t selectionEndFrame_ = 0;
+    QTabWidget* sideTabs_ = nullptr;
+    QListWidget* fileList_ = nullptr;
+    QListWidget* activePluginsList_ = nullptr;
+    QPushButton* addToMixButton_ = nullptr;
+    std::vector<LoadedAudioFile> loadedFiles_;
+    int currentFileIndex_ = -1;
+    std::uint64_t nextFileId_ = 1;
+    bool loadingFile_ = false;
+    yaee::CompressorSettings compressorSettings_;
+    yaee::GraphicEq graphicEq_;
 };

@@ -1,5 +1,7 @@
 #include "audio/AudioBuffer.h"
+#include "audio/Compressor.h"
 #include "audio/EditorEngine.h"
+#include "audio/GraphicEq.h"
 #include "audio/Limiter.h"
 #include "audio/WavFile.h"
 
@@ -104,6 +106,42 @@ void testLimiter()
     expect(std::abs(output.sample(1, 0)) <= 1.0F, "The limiter must prevent clipping.");
     expect(std::abs(output.sample(1, 0)) < std::abs(input.sample(1, 0)),
            "The limiter must attenuate signals above the threshold.");
+}
+
+void testCompressor()
+{
+    const AudioBuffer input(48000, 1, {0.1F, 1.0F, -1.0F, 0.2F});
+    yaee::CompressorSettings settings;
+    settings.thresholdDb = -6.0F;
+    settings.ratio = 20.0F;
+    settings.attackMs = 0.1F;
+    yaee::Compressor compressor(settings);
+    const AudioBuffer output = compressor.process(input);
+    expect(output.frameCount() == input.frameCount(), "The compressor must preserve the frame count.");
+    expect(std::abs(output.sample(1, 0)) < std::abs(input.sample(1, 0)),
+           "The compressor must attenuate signals above the threshold.");
+}
+
+void testGraphicEq()
+{
+    yaee::GraphicEq eq;
+    expect(eq.bandCount == 16, "The graphic EQ must provide 16 bands.");
+    eq.setGain(0, 6.0F);
+    expectNear(eq.gain(0), 6.0F);
+    eq.setGain(0, 100.0F);
+    expectNear(eq.gain(0), 12.0F);
+
+    const AudioBuffer input(48000, 1, {0.0F, 0.25F, -0.5F, 1.0F});
+    yaee::GraphicEq unity;
+    const AudioBuffer unchanged = unity.process(input);
+    for (std::size_t frame = 0; frame < input.frameCount(); ++frame) {
+        expectNear(unchanged.sample(frame, 0), input.sample(frame, 0));
+    }
+    const AudioBuffer processed = eq.process(input);
+    expect(processed.frameCount() == input.frameCount(), "The EQ must preserve the frame count.");
+    for (const float sample : processed.samples()) {
+        expect(std::isfinite(sample), "The EQ must produce finite samples.");
+    }
 }
 
 void testWavRoundTrip()
@@ -279,6 +317,8 @@ int main()
         {"AudioPeaks", testAudioPeaks},
         {"VolumeEnvelope", testVolumeEnvelope},
         {"Limiter", testLimiter},
+        {"Compressor", testCompressor},
+        {"GraphicEq", testGraphicEq},
         {"WavRoundTrip", testWavRoundTrip},
         {"CutCopyPasteUndoRedo", testCutCopyPasteUndoRedo},
         {"PasteReplacesSelection", testPasteReplacesSelection},

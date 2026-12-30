@@ -18,6 +18,7 @@ public:
     bool saveMp3(const std::string& path, std::string* error = nullptr) const;
 
     void setBuffer(AudioBuffer buffer);
+    void replaceBuffer(AudioBuffer buffer);
     const AudioBuffer& buffer() const;
     AudioBuffer takeBuffer();
     bool hasBuffer() const;
