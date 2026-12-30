@@ -6,6 +6,12 @@
 
 namespace yaee {
 
+struct AudioPeak
+{
+    float minimum = 1.0F;
+    float maximum = -1.0F;
+};
+
 class AudioBuffer
 {
 public:
@@ -29,5 +35,7 @@ private:
     std::uint16_t channels_ = 0;
     std::vector<float> samples_;
 };
+
+std::vector<AudioPeak> computeAudioPeaks(const AudioBuffer& buffer, std::size_t bucketCount = 2048);
 
 }

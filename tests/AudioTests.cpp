@@ -56,6 +56,18 @@ void testAudioBuffer()
     expectNear(silent.sample(2, 1), 0.0F);
 }
 
+void testAudioPeaks()
+{
+    const AudioBuffer buffer = mono({0.1F, -0.2F, 0.8F, -0.4F});
+    const std::vector<yaee::AudioPeak> peaks = yaee::computeAudioPeaks(buffer, 2);
+    expect(peaks.size() == 2, "Unexpected waveform peak count.");
+    expectNear(peaks[0].minimum, -0.2F);
+    expectNear(peaks[0].maximum, 0.1F);
+    expectNear(peaks[1].minimum, -0.4F);
+    expectNear(peaks[1].maximum, 0.8F);
+    expect(yaee::computeAudioPeaks(buffer, 0).empty(), "Zero buckets must produce no peaks.");
+}
+
 void testWavRoundTrip()
 {
     const std::filesystem::path path = std::filesystem::temp_directory_path() / "yaee-roundtrip.wav";
@@ -220,6 +232,7 @@ int main()
 {
     const std::vector<std::pair<std::string, void (*)()>> tests = {
         {"AudioBuffer", testAudioBuffer},
+        {"AudioPeaks", testAudioPeaks},
         {"WavRoundTrip", testWavRoundTrip},
         {"CutCopyPasteUndoRedo", testCutCopyPasteUndoRedo},
         {"PasteReplacesSelection", testPasteReplacesSelection},

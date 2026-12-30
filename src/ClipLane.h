@@ -8,6 +8,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
+#include <vector>
 
 class QPainter;
 
@@ -37,6 +39,7 @@ protected:
 private:
     std::size_t frameAt(int x) const;
     int xForFrame(std::size_t frame) const;
+    const std::vector<yaee::AudioPeak>& waveformPeaks(const yaee::AudioClip& clip);
     void paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start);
     std::uint64_t clipAt(std::size_t frame) const;
     const yaee::AudioClip* findClip(std::uint64_t clipId) const;
@@ -52,4 +55,13 @@ private:
     QPoint dragOrigin_;
     bool dragging_ = false;
     bool dragMoved_ = false;
+
+    struct CachedWaveform
+    {
+        const float* samples = nullptr;
+        std::size_t frameCount = 0;
+        std::uint16_t channels = 0;
+        std::vector<yaee::AudioPeak> peaks;
+    };
+    std::unordered_map<std::uint64_t, CachedWaveform> waveformCache_;
 };

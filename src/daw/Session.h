@@ -21,6 +21,7 @@ struct AudioClip
     std::string name;
     std::size_t startFrame = 0;
     AudioBuffer buffer;
+    std::vector<AudioPeak> waveform;
     float gain = 1.0F;
 };
 
