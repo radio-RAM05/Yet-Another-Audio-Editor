@@ -4,6 +4,7 @@
 
 #include <QAction>
 #include <QAbstractItemView>
+#include <QColor>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -11,6 +12,7 @@
 #include <QHeaderView>
 #include <QKeySequenceEdit>
 #include <QLabel>
+#include <QPalette>
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
@@ -24,6 +26,31 @@ AppSettingsDialog::AppSettingsDialog(int inputDeviceIndex, int outputDeviceIndex
 {
     setWindowTitle(tr("Réglages"));
     resize(720, 520);
+
+    QPalette settingsPalette;
+    settingsPalette.setColor(QPalette::Window, QColor(35, 35, 35));
+    settingsPalette.setColor(QPalette::WindowText, QColor(230, 230, 230));
+    settingsPalette.setColor(QPalette::Base, QColor(24, 24, 24));
+    settingsPalette.setColor(QPalette::Text, QColor(230, 230, 230));
+    settingsPalette.setColor(QPalette::Button, QColor(45, 45, 45));
+    settingsPalette.setColor(QPalette::ButtonText, QColor(230, 230, 230));
+    settingsPalette.setColor(QPalette::Highlight, QColor(0, 120, 215));
+    settingsPalette.setColor(QPalette::HighlightedText, QColor(255, 255, 255));
+    setPalette(settingsPalette);
+    setStyleSheet(QStringLiteral(
+        "QDialog, QGroupBox, QLabel { background-color: #232323; color: #e6e6e6; }"
+        "QGroupBox { border: 1px solid #555555; margin-top: 12px; }"
+        "QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; }"
+        "QTableWidget, QTableView, QKeySequenceEdit, QComboBox, QLineEdit {"
+        " background-color: #181818; color: #e6e6e6;"
+        " selection-background-color: #0078d7; selection-color: #ffffff; }"
+        "QHeaderView::section { background-color: #2d2d2d; color: #e6e6e6;"
+        " padding: 4px; border: 1px solid #444444; }"
+        "QComboBox QAbstractItemView { background-color: #181818; color: #e6e6e6;"
+        " selection-background-color: #0078d7; selection-color: #ffffff; }"
+        "QPushButton { background-color: #2d2d2d; color: #e6e6e6;"
+        " border: 1px solid #555555; padding: 5px; }"
+        "QPushButton:hover { background-color: #0078d7; }"));
 
     auto* layout = new QVBoxLayout(this);
     auto* devicesGroup = new QGroupBox(tr("Périphériques audio"), this);
