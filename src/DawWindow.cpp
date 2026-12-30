@@ -1449,30 +1449,52 @@ void DawWindow::togglePlay()
         playheadFrame_ = 0;
     }
 
-    bool anySolo = false;
-    for (const yaee::Track& track : session_.tracks()) {
-        if (track.solo) {
-            anySolo = true;
-            break;
+    std::vector<yaee::PlaybackClip> clips;
+    std::uint32_t playbackSampleRate = session_.sampleRate();
+    const bool singleTrackMode = viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_;
+    
+    if (singleTrackMode && singleTrackView_ != nullptr && singleTrackView_->hasBuffer()) {
+        yaee::AudioBuffer buffer = singleTrackView_->bufferWithEnvelope();
+        if (!buffer.isEmpty()) {
+            yaee::PlaybackClip playbackClip;
+            playbackClip.buffer = std::move(buffer);
+            playbackClip.startFrame = 0;
+            playbackClip.sourceOffsetFrames = 0;
+            playbackClip.lengthFrames = playbackClip.buffer.frameCount();
+            playbackClip.gain = 1.0F;
+            playbackClip.pan = 0.0F;
+            clips.push_back(std::move(playbackClip));
+            playbackSampleRate = singleTrackView_->buffer().sampleRate();
+        }
+    } else {
+        bool anySolo = false;
+        for (const yaee::Track& track : session_.tracks()) {
+            if (track.solo) {
+                anySolo = true;
+                break;
+            }
+        }
+        for (const yaee::Track& track : session_.tracks()) {
+            if (track.muted || (anySolo && !track.solo)) {
+                continue;
+            }
+            for (const yaee::AudioClip& clip : track.clips) {
+                yaee::PlaybackClip playbackClip;
+                playbackClip.buffer = clip.buffer;
+                playbackClip.startFrame = clip.startFrame;
+                playbackClip.sourceOffsetFrames = clip.sourceOffsetFrames;
+                playbackClip.lengthFrames = yaee::audioClipLength(clip);
+                playbackClip.volumeEnvelope = clip.volumeEnvelope;
+                playbackClip.gain = clip.gain * track.volume;
+                playbackClip.pan = track.pan;
+                clips.push_back(std::move(playbackClip));
+            }
         }
     }
 
-    std::vector<yaee::PlaybackClip> clips;
-    for (const yaee::Track& track : session_.tracks()) {
-        if (track.muted || (anySolo && !track.solo)) {
-            continue;
-        }
-        for (const yaee::AudioClip& clip : track.clips) {
-            yaee::PlaybackClip playbackClip;
-            playbackClip.buffer = clip.buffer;
-            playbackClip.startFrame = clip.startFrame;
-            playbackClip.sourceOffsetFrames = clip.sourceOffsetFrames;
-            playbackClip.lengthFrames = yaee::audioClipLength(clip);
-            playbackClip.volumeEnvelope = clip.volumeEnvelope;
-            playbackClip.gain = clip.gain * track.volume;
-            playbackClip.pan = track.pan;
-            clips.push_back(std::move(playbackClip));
-        }
+    if (clips.empty()) {
+        statusBar()->showMessage(tr("Aucun audio à lire."));
+        return;
     }
 
     std::string error;
@@ -1496,7 +1518,7 @@ void DawWindow::togglePlay()
     }
 
     playbackEngine_ = new yaee::PlaybackEngine();
-    if (!playbackEngine_->start(outputDeviceIndex_, session_.sampleRate(), std::move(clips),
+    if (!playbackEngine_->start(outputDeviceIndex_, playbackSampleRate, std::move(clips),
                                 playheadFrame_, durationFrames(), loopCheckBox_->isChecked(), &error)) {
         delete playbackEngine_;
         playbackEngine_ = nullptr;
