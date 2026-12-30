@@ -26,6 +26,7 @@ public:
 
 signals:
     void selectionChanged(quint64 start, quint64 end);
+    void selectionCommitted(quint64 start, quint64 end);
     void volumeEnvelopeChanged();
     void zoomRequested(int delta, quint64 anchorFrame);
     void playheadRequested(quint64 frame);

@@ -179,12 +179,14 @@ MainWindow::MainWindow(QWidget* parent)
     connect(waveform_, &WaveformWidget::selectionChanged, this,
             [this](quint64 start, quint64 end) {
                 engine_.setSelection(static_cast<std::size_t>(start), static_cast<std::size_t>(end));
-                if (compressorEnabled_ || equalizerEnabled_ || limiterEnabled_ || vstProcessor_) {
-                    displayBuffer_ = processedBuffer();
-                    waveform_->setDisplayBuffer(displayBuffer_.isEmpty() ? nullptr : &displayBuffer_);
-                }
                 updateActions();
             });
+    connect(waveform_, &WaveformWidget::selectionCommitted, this, [this] {
+        if (compressorEnabled_ || equalizerEnabled_ || limiterEnabled_ || vstProcessor_) {
+            displayBuffer_ = processedBuffer();
+            waveform_->setDisplayBuffer(displayBuffer_.isEmpty() ? nullptr : &displayBuffer_);
+        }
+    });
     connect(waveform_, &WaveformWidget::volumeEnvelopeChanged, this, [this] {
         volumeEnvelope_ = waveform_->volumeEnvelope();
         dirty_ = true;
@@ -213,6 +215,9 @@ void MainWindow::setBuffer(const yaee::AudioBuffer& buffer, const QString& name)
     if (contentChanged) {
         undoOps_.clear();
         redoOps_.clear();
+        compressorEnabled_ = false;
+        equalizerEnabled_ = false;
+        limiterEnabled_ = false;
     }
     bufferReloaded_ = true;
     refresh();
@@ -475,6 +480,9 @@ void MainWindow::openFile()
     dirty_ = true;
     undoOps_.clear();
     redoOps_.clear();
+    compressorEnabled_ = false;
+    equalizerEnabled_ = false;
+    limiterEnabled_ = false;
     bufferReloaded_ = true;
     emit fileOpened(fileName_);
     refresh();

@@ -1914,6 +1914,9 @@ void DawWindow::onFileSelectionChanged()
     singleTrackView_->setBuffer(file.buffer, file.name);
     singleTrackView_->setVolumeEnvelope(file.volumeEnvelope);
     loadingFile_ = false;
+    monopisteLimiterEnabled_ = false;
+    compressorEnabled_ = false;
+    equalizerEnabled_ = false;
     if (ruler_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
         ruler_->setDurationFrames(file.buffer.frameCount());
         ruler_->setSampleRate(file.buffer.sampleRate());
@@ -1948,10 +1951,13 @@ void DawWindow::onSingleTrackFileOpened(const QString& filePath)
         file.name = singleTrackView_->fileName();
     }
     file.buffer = singleTrackView_->buffer();
-    file.waveform = yaee::computeAudioPeaks(file.buffer);
+    file.waveform.clear();
     file.volumeEnvelope = singleTrackView_->volumeEnvelope();
     loadedFiles_.push_back(std::move(file));
     currentFileIndex_ = static_cast<int>(loadedFiles_.size()) - 1;
+    monopisteLimiterEnabled_ = false;
+    compressorEnabled_ = false;
+    equalizerEnabled_ = false;
     refreshFileList();
     statusBar()->showMessage(tr("Fichier ajouté à la bibliothèque : %1").arg(file.name));
 }

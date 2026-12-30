@@ -409,6 +409,7 @@ void WaveformWidget::mouseReleaseEvent(QMouseEvent* event)
         const std::size_t current = frameAt(event->pos().x());
         setSelection(std::min(dragAnchor_, current), std::max(dragAnchor_, current));
         emit selectionChanged(selectionStart_, selectionEnd_);
+        emit selectionCommitted(selectionStart_, selectionEnd_);
         dragging_ = false;
         event->accept();
         return;
