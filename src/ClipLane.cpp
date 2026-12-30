@@ -168,6 +168,21 @@ int ClipLane::envelopeY(const QRect& clipRect, float gain) const
     return clipRect.bottom() - static_cast<int>(clamped * std::max(1, clipRect.height() - 1));
 }
 
+bool ClipLane::envelopeLineAt(const yaee::AudioClip& clip, const QPoint& position) const
+{
+    const QRect clipRect = clipRectangle(clip, clip.startFrame);
+    if (position.x() < clipRect.left() || position.x() > clipRect.right()) {
+        return false;
+    }
+    const std::size_t frame = frameAt(position.x());
+    if (frame < clip.startFrame || frame - clip.startFrame >= yaee::audioClipLength(clip)) {
+        return false;
+    }
+    const std::size_t sourceFrame = clip.sourceOffsetFrames + (frame - clip.startFrame);
+    const float gain = yaee::volumeGainAt(clip.volumeEnvelope, sourceFrame, clip.gain);
+    return std::abs(position.y() - envelopeY(clipRect, gain)) <= 5;
+}
+
 void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start)
 {
     std::size_t displayStart = start;
@@ -383,6 +398,15 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
             trimStartFrame_ = clip->startFrame;
             trimLengthFrames_ = yaee::audioClipLength(*clip);
             draggedClipId_ = clipId;
+            update();
+            event->accept();
+            return;
+        }
+
+        if (envelopeLineAt(*clip, event->pos())) {
+            const std::size_t sourceFrame = clip->sourceOffsetFrames + (frame - clip->startFrame);
+            const float gain = yaee::volumeGainAt(clip->volumeEnvelope, sourceFrame, clip->gain);
+            emit clipVolumePointAdded(track_->id, clipId, sourceFrame, gain);
             update();
             event->accept();
             return;

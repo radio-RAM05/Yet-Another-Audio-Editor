@@ -61,6 +61,7 @@ private:
     int xForFrame(std::size_t frame) const;
     QRect clipRectangle(const yaee::AudioClip& clip, std::size_t start) const;
     int envelopeY(const QRect& clipRect, float gain) const;
+    bool envelopeLineAt(const yaee::AudioClip& clip, const QPoint& position) const;
     const std::vector<yaee::AudioPeak>& waveformPeaks(const yaee::AudioClip& clip,
                                                        std::size_t sourceStart, std::size_t sourceLength,
                                                        std::size_t& peakSourceStart, std::size_t& peakSourceLength);
