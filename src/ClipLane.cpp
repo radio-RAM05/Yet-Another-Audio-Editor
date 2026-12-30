@@ -32,6 +32,9 @@ ClipLane::ClipLane(QWidget* parent)
 
 void ClipLane::setTrack(const yaee::Track* track)
 {
+    if (track_ != track) {
+        waveformCache_.clear();
+    }
     track_ = track;
     selectedClipId_ = 0;
     dragging_ = false;
@@ -39,7 +42,6 @@ void ClipLane::setTrack(const yaee::Track* track)
     edgeDrag_ = EdgeDrag::None;
     volumeDragging_ = false;
     draggedClipId_ = 0;
-    waveformCache_.clear();
     update();
 }
 
@@ -256,6 +258,7 @@ void ClipLane::paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& cli
         const int y = envelopeY(clipRect, point.gain);
         painter.drawRect(x - 3, y - 3, 6, 6);
     }
+    painter.setBrush(Qt::NoBrush);
 }
 
 std::size_t ClipLane::volumePointAt(const yaee::AudioClip& clip, const QPoint& position) const
