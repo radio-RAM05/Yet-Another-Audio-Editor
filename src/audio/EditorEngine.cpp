@@ -106,6 +106,11 @@ const AudioBuffer& EditorEngine::buffer() const
     return buffer_;
 }
 
+AudioBuffer EditorEngine::takeBuffer()
+{
+    return std::move(buffer_);
+}
+
 bool EditorEngine::hasBuffer() const
 {
     return buffer_.channels() != 0;

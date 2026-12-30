@@ -19,6 +19,7 @@ public:
 
     void setBuffer(AudioBuffer buffer);
     const AudioBuffer& buffer() const;
+    AudioBuffer takeBuffer();
     bool hasBuffer() const;
     bool hasClipboard() const;
 

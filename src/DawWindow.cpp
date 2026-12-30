@@ -22,6 +22,7 @@
 #include <QCursor>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QIcon>
 #include <QKeySequence>
 #include <QHBoxLayout>
@@ -42,6 +43,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <algorithm>
 #include <exception>
@@ -181,9 +183,9 @@ DawWindow::DawWindow(QWidget* parent)
     connect(playTimer_, &QTimer::timeout, this, [this] { advancePlayhead(); });
 
     QMenu* fileMenu = menuBar()->addMenu(tr("&Fichier"));
-    QAction* importAction = fileMenu->addAction(tr("&Importer audio..."));
-    importAction->setShortcut(QKeySequence::Open);
-    connect(importAction, &QAction::triggered, this, [this] { importAudio(); });
+    importAction_ = fileMenu->addAction(tr("&Importer audio..."));
+    importAction_->setShortcut(QKeySequence::Open);
+    connect(importAction_, &QAction::triggered, this, [this] { importAudio(); });
 
     QAction* addAudioAction = fileMenu->addAction(tr("Ajouter une &piste audio"));
     connect(addAudioAction, &QAction::triggered, this, [this] { addAudioTrack(); });
@@ -288,6 +290,11 @@ void DawWindow::populateAudioDevices()
 
 void DawWindow::importAudio()
 {
+    if (importWatcher_ != nullptr) {
+        statusBar()->showMessage(tr("Import en cours..."));
+        return;
+    }
+
     QString selectedFilter;
     const QString path = QFileDialog::getOpenFileName(this,
                                                       tr("Importer un fichier audio"),
@@ -302,44 +309,70 @@ void DawWindow::importAudio()
     const bool mp3Extension = path.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive);
     const bool mp3 = mp3Extension
         || (!wavExtension && selectedFilter.contains(QStringLiteral("MP3"), Qt::CaseInsensitive));
+    const std::string filePath = path.toStdString();
+    const std::string fileName = QFileInfo(path).fileName().toStdString();
+    const std::size_t startFrame = playheadFrame_;
 
-    yaee::EditorEngine engine;
-    std::string error;
-    const bool loaded = mp3
-        ? engine.loadMp3(path.toStdString(), &error)
-        : engine.loadWav(path.toStdString(), &error);
-    if (!loaded) {
-        QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
-        return;
-    }
+    auto* watcher = new QFutureWatcher<AudioImportResult>(this);
+    importWatcher_ = watcher;
+    importAction_->setEnabled(false);
+    statusBar()->showMessage(tr("Import en cours..."));
+    connect(watcher, &QFutureWatcher<AudioImportResult>::finished, this, [this, watcher, startFrame] {
+        AudioImportResult result = watcher->result();
+        importWatcher_ = nullptr;
+        importAction_->setEnabled(true);
+        watcher->deleteLater();
+        if (!result.loaded || !result.buffer) {
+            const QString message = result.error.empty()
+                ? tr("Impossible d’importer ce fichier.")
+                : QString::fromStdString(result.error);
+            statusBar()->showMessage(message);
+            QMessageBox::warning(this, tr("Erreur"), message);
+            return;
+        }
 
-    std::uint64_t trackId = selectedTrackId_;
-    yaee::Track* selectedTrack = session_.track(trackId);
-    if (selectedTrack == nullptr || selectedTrack->type != yaee::TrackType::Audio) {
-        trackId = 0;
-        for (const yaee::Track& track : session_.tracks()) {
-            if (track.type == yaee::TrackType::Audio) {
-                trackId = track.id;
-                break;
+        std::uint64_t trackId = selectedTrackId_;
+        yaee::Track* selectedTrack = session_.track(trackId);
+        if (selectedTrack == nullptr || selectedTrack->type != yaee::TrackType::Audio) {
+            trackId = 0;
+            for (const yaee::Track& track : session_.tracks()) {
+                if (track.type == yaee::TrackType::Audio) {
+                    trackId = track.id;
+                    break;
+                }
+            }
+            if (trackId == 0) {
+                trackId = session_.addAudioTrack("Piste audio");
             }
         }
-        if (trackId == 0) {
-            trackId = session_.addAudioTrack("Piste audio");
+
+        yaee::AudioClip clip;
+        clip.name = std::move(result.name);
+        clip.startFrame = startFrame;
+        clip.buffer = std::move(*result.buffer);
+        clip.waveform = std::move(result.waveform);
+        if (session_.addClip(trackId, std::move(clip)) == 0) {
+            QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter le clip à cette piste."));
+            return;
         }
-    }
 
-    yaee::AudioClip clip;
-    clip.name = QFileInfo(path).fileName().toStdString();
-    clip.startFrame = playheadFrame_;
-    clip.buffer = engine.buffer();
-    if (session_.addClip(trackId, clip) == 0) {
-        QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter le clip à cette piste."));
-        return;
-    }
+        selectedTrackId_ = trackId;
+        rebuildTracks();
+        statusBar()->showMessage(tr("Clip importé."));
+    });
 
-    selectedTrackId_ = trackId;
-    rebuildTracks();
-    statusBar()->showMessage(tr("Clip importé."));
+    watcher->setFuture(QtConcurrent::run([filePath, fileName, mp3]() {
+        AudioImportResult result;
+        result.name = fileName;
+        yaee::EditorEngine engine;
+        result.loaded = mp3 ? engine.loadMp3(filePath, &result.error)
+                            : engine.loadWav(filePath, &result.error);
+        if (result.loaded) {
+            result.buffer = std::make_shared<yaee::AudioBuffer>(engine.takeBuffer());
+            result.waveform = yaee::computeAudioPeaks(*result.buffer);
+        }
+        return result;
+    }));
 }
 
 void DawWindow::addAudioTrack()
@@ -566,7 +599,7 @@ void DawWindow::toggleRecording()
         clip.name = "Enregistrement";
         clip.startFrame = recordingStartFrame_;
         clip.buffer = buffer;
-        if (session_.addClip(trackId, clip) == 0) {
+        if (session_.addClip(trackId, std::move(clip)) == 0) {
             QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter l’enregistrement à cette piste."));
             return;
         }

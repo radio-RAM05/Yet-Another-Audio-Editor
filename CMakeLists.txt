@@ -137,10 +137,7 @@ if(YAEE_ENABLE_VST3)
 endif()
 
 if(YAEE_BUILD_GUI)
-    set(YAEE_QT_COMPONENTS Widgets)
-    if(YAEE_HAS_VST3)
-        list(APPEND YAEE_QT_COMPONENTS Concurrent)
-    endif()
+    set(YAEE_QT_COMPONENTS Widgets Concurrent)
     find_package(Qt6 COMPONENTS ${YAEE_QT_COMPONENTS} QUIET)
     if(NOT Qt6_FOUND)
         find_package(Qt5 COMPONENTS ${YAEE_QT_COMPONENTS} QUIET)
@@ -169,13 +166,13 @@ if(YAEE_BUILD_GUI)
             src/WaveformWidget.cpp
             src/WaveformWidget.h
         )
-        target_link_libraries(yet-another-audio-editor PRIVATE yaee_core Qt${YAEE_QT_VERSION}::Widgets)
+        target_link_libraries(yet-another-audio-editor PRIVATE yaee_core Qt${YAEE_QT_VERSION}::Widgets Qt${YAEE_QT_VERSION}::Concurrent)
         if(YAEE_HAS_VST3)
             target_sources(yet-another-audio-editor PRIVATE
                 src/Vst3PluginDialog.cpp
                 src/Vst3PluginDialog.h
             )
-            target_link_libraries(yet-another-audio-editor PRIVATE yaee_vst3 Qt${YAEE_QT_VERSION}::Concurrent)
+            target_link_libraries(yet-another-audio-editor PRIVATE yaee_vst3)
         endif()
     else()
         message(WARNING "Qt Widgets and the required Qt components were not found; the GUI target will not be built.")

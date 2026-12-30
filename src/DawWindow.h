@@ -8,9 +8,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 class ClipLane;
+class QAction;
 class QCheckBox;
 class QComboBox;
 class QPushButton;
@@ -25,6 +27,18 @@ class Vst3Host;
 }
 class TimelineRuler;
 class VuMeterWidget;
+
+template <typename T>
+class QFutureWatcher;
+
+struct AudioImportResult
+{
+    std::string name;
+    std::shared_ptr<yaee::AudioBuffer> buffer;
+    std::vector<yaee::AudioPeak> waveform;
+    std::string error;
+    bool loaded = false;
+};
 
 class DawWindow : public QMainWindow
 {
@@ -58,6 +72,8 @@ private:
     QTimer* meterTimer_ = nullptr;
     QVBoxLayout* tracksLayout_ = nullptr;
     std::vector<ClipLane*> lanes_;
+    QAction* importAction_ = nullptr;
+    QFutureWatcher<AudioImportResult>* importWatcher_ = nullptr;
     QTimer* playTimer_ = nullptr;
     QPushButton* playButton_ = nullptr;
     QPushButton* recordButton_ = nullptr;
