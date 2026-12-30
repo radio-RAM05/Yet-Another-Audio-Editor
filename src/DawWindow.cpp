@@ -1,5 +1,6 @@
 #include "DawWindow.h"
 
+#include "AppSettingsDialog.h"
 #include "ClipLane.h"
 #include "MainWindow.h"
 #include "TimelineRuler.h"
@@ -122,6 +123,22 @@ DawWindow::DawWindow(QWidget* parent)
     connect(recordButton_, &QPushButton::clicked, this, [this] { toggleRecording(); });
     transportLayout->addWidget(recordButton_);
 
+    playAction_ = new QAction(tr("Lecture / Pause"), this);
+    playAction_->setShortcut(QKeySequence(Qt::Key_Space));
+    connect(playAction_, &QAction::triggered, this, [this] { togglePlay(); });
+    addAction(playAction_);
+
+    stopAction_ = new QAction(tr("Arrêt"), this);
+    stopAction_->setShortcut(QKeySequence(Qt::Key_Escape));
+    connect(stopAction_, &QAction::triggered, this, [this] { stopPlayback(); });
+    addAction(stopAction_);
+
+    recordAction_ = new QAction(tr("Enregistrer"), this);
+    recordAction_->setShortcut(QKeySequence(Qt::Key_R));
+    recordAction_->setEnabled(recordEngine_ != nullptr);
+    connect(recordAction_, &QAction::triggered, this, [this] { toggleRecording(); });
+    addAction(recordAction_);
+
     loopCheckBox_ = new QCheckBox(tr("Boucle"), central);
     transportLayout->addWidget(loopCheckBox_);
 
@@ -141,15 +158,7 @@ DawWindow::DawWindow(QWidget* parent)
     transportLayout->addWidget(denominatorSpinBox_);
     transportLayout->addStretch();
 
-    auto* ioLayout = new QHBoxLayout;
-    ioLayout->addWidget(new QLabel(tr("Entrée"), central));
-    inputDeviceCombo_ = new QComboBox(central);
-    ioLayout->addWidget(inputDeviceCombo_, 1);
-    ioLayout->addWidget(new QLabel(tr("Sortie"), central));
-    outputDeviceCombo_ = new QComboBox(central);
-    ioLayout->addWidget(outputDeviceCombo_, 1);
-    mainLayout->addLayout(ioLayout);
-    populateAudioDevices();
+    initializeAudioDevices();
 
     auto* rulerRow = new QHBoxLayout;
     auto* rulerSpacer = new QWidget(central);
@@ -194,10 +203,14 @@ DawWindow::DawWindow(QWidget* parent)
     QAction* addMidiAction = fileMenu->addAction(tr("Ajouter une piste &MIDI"));
     connect(addMidiAction, &QAction::triggered, this, [this] { addMidiTrack(); });
 
+    settingsAction_ = fileMenu->addAction(tr("Réglages..."));
+    settingsAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
+    connect(settingsAction_, &QAction::triggered, this, [this] { openSettings(); });
+
     fileMenu->addSeparator();
-    QAction* quitAction = fileMenu->addAction(tr("&Quitter"));
-    quitAction->setShortcut(QKeySequence::Quit);
-    connect(quitAction, &QAction::triggered, this, &QWidget::close);
+    quitAction_ = fileMenu->addAction(tr("&Quitter"));
+    quitAction_->setShortcut(QKeySequence::Quit);
+    connect(quitAction_, &QAction::triggered, this, &QWidget::close);
 
     QMenu* editMenu = menuBar()->addMenu(tr("&Édition"));
     QAction* legacyEditorAction = editMenu->addAction(tr("Ouvrir l’&éditeur audio..."));
@@ -246,47 +259,20 @@ DawWindow::~DawWindow()
 #endif
 }
 
-void DawWindow::populateAudioDevices()
+void DawWindow::initializeAudioDevices()
 {
-    inputDeviceCombo_->addItem(tr("Périphérique par défaut"), -1);
-    outputDeviceCombo_->addItem(tr("Périphérique par défaut"), -1);
-
+    inputDeviceIndex_ = -1;
+    outputDeviceIndex_ = -1;
 #ifdef YAEE_HAS_PORTAUDIO
     try {
-        const int defaultInput = yaee::AudioDevices::defaultInput();
-        const int defaultOutput = yaee::AudioDevices::defaultOutput();
-        for (const yaee::AudioDeviceInfo& device : yaee::AudioDevices::inputs()) {
-            const int row = inputDeviceCombo_->count();
-            inputDeviceCombo_->addItem(QString::fromStdString(device.name), device.index);
-            if (device.index == defaultInput) {
-                inputDeviceCombo_->setCurrentIndex(row);
-            }
-        }
-        for (const yaee::AudioDeviceInfo& device : yaee::AudioDevices::outputs()) {
-            const int row = outputDeviceCombo_->count();
-            outputDeviceCombo_->addItem(QString::fromStdString(device.name), device.index);
-            if (device.index == defaultOutput) {
-                outputDeviceCombo_->setCurrentIndex(row);
-            }
-        }
+        inputDeviceIndex_ = yaee::AudioDevices::defaultInput();
+        outputDeviceIndex_ = yaee::AudioDevices::defaultOutput();
     } catch (const std::exception& exception) {
         statusBar()->showMessage(QString::fromStdString(exception.what()));
     }
 #else
-    inputDeviceCombo_->setEnabled(false);
-    outputDeviceCombo_->setEnabled(false);
-    inputDeviceCombo_->setToolTip(tr("Installez PortAudio pour activer la sélection des périphériques."));
-    outputDeviceCombo_->setToolTip(tr("Installez PortAudio pour activer la sélection des périphériques."));
+    statusBar()->showMessage(tr("Installez PortAudio pour activer la sélection des périphériques."));
 #endif
-
-    connect(inputDeviceCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
-        inputDeviceIndex_ = inputDeviceCombo_->itemData(index).toInt();
-    });
-    connect(outputDeviceCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
-        outputDeviceIndex_ = outputDeviceCombo_->itemData(index).toInt();
-    });
-    inputDeviceIndex_ = inputDeviceCombo_->itemData(inputDeviceCombo_->currentIndex()).toInt();
-    outputDeviceIndex_ = outputDeviceCombo_->itemData(outputDeviceCombo_->currentIndex()).toInt();
 }
 
 void DawWindow::importAudio()
@@ -406,6 +392,25 @@ void DawWindow::openLegacyEditor()
     auto* editor = new MainWindow;
     editor->setAttribute(Qt::WA_DeleteOnClose);
     editor->show();
+}
+
+void DawWindow::openSettings()
+{
+    std::vector<ShortcutBinding> bindings;
+    bindings.push_back({tr("Importer audio"), importAction_});
+    bindings.push_back({tr("Lecture / Pause"), playAction_});
+    bindings.push_back({tr("Arrêt"), stopAction_});
+    bindings.push_back({tr("Enregistrer"), recordAction_});
+    bindings.push_back({tr("Réglages"), settingsAction_});
+    bindings.push_back({tr("Quitter"), quitAction_});
+
+    AppSettingsDialog dialog(inputDeviceIndex_, outputDeviceIndex_, bindings, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    inputDeviceIndex_ = dialog.inputDeviceIndex();
+    outputDeviceIndex_ = dialog.outputDeviceIndex();
+    statusBar()->showMessage(tr("Réglages appliqués."));
 }
 
 void DawWindow::rebuildTracks()

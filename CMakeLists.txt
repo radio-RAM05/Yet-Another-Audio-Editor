@@ -153,6 +153,8 @@ if(YAEE_BUILD_GUI)
         set(CMAKE_AUTOMOC ON)
         add_executable(yet-another-audio-editor
             src/main.cpp
+            src/AppSettingsDialog.cpp
+            src/AppSettingsDialog.h
             src/DawWindow.cpp
             src/DawWindow.h
             src/ClipLane.cpp

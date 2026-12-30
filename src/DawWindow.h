@@ -14,7 +14,6 @@
 class ClipLane;
 class QAction;
 class QCheckBox;
-class QComboBox;
 class QPushButton;
 class QSpinBox;
 class QTimer;
@@ -54,7 +53,8 @@ private:
     void addMidiTrack();
     void removeTrack(std::uint64_t trackId);
     void openLegacyEditor();
-    void populateAudioDevices();
+    void openSettings();
+    void initializeAudioDevices();
     void rebuildTracks();
     void refreshClipLanes();
     void togglePlay();
@@ -78,6 +78,11 @@ private:
     QVBoxLayout* tracksLayout_ = nullptr;
     std::vector<ClipLane*> lanes_;
     QAction* importAction_ = nullptr;
+    QAction* playAction_ = nullptr;
+    QAction* stopAction_ = nullptr;
+    QAction* recordAction_ = nullptr;
+    QAction* settingsAction_ = nullptr;
+    QAction* quitAction_ = nullptr;
     QFutureWatcher<AudioImportResult>* importWatcher_ = nullptr;
     QTimer* playTimer_ = nullptr;
     QPushButton* playButton_ = nullptr;
@@ -90,8 +95,6 @@ private:
     QCheckBox* loopCheckBox_ = nullptr;
     QSpinBox* numeratorSpinBox_ = nullptr;
     QSpinBox* denominatorSpinBox_ = nullptr;
-    QComboBox* inputDeviceCombo_ = nullptr;
-    QComboBox* outputDeviceCombo_ = nullptr;
     int inputDeviceIndex_ = -1;
     int outputDeviceIndex_ = -1;
     std::size_t playheadFrame_ = 0;

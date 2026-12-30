@@ -20,11 +20,13 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 - division et suppression des clips via le menu contextuel, la touche Suppr ou la touche S à la tête de lecture ;
 - rognage non destructif des bords et enveloppe de volume modifiable par double-clic et glisser des points, appliquée à la lecture ;
 - contrôles de volume, panoramique, mute et solo par piste ;
-- sélection des périphériques d’entrée et de sortie audio via PortAudio ;
+- sélection des périphériques d’entrée et de sortie audio dans les réglages de l’application ;
 - enregistrement audio depuis l’entrée sélectionnée et création d’un clip ;
 - transport en bas de l’interface avec icônes et VU-mètre vertical à droite ;
 - lecture audio multitrack via PortAudio avec mixage volume, panoramique, mute et solo ;
 - signature rythmique, boucle et déplacement de la tête de lecture.
+- zoom de la timeline avec la molette dans la règle et déplacement de la tête de lecture au clic sur un clip ;
+- réglages de l’application pour modifier les raccourcis clavier et choisir les périphériques audio ;
 
 L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. L’édition MIDI interactive reste à venir. L’ancien éditeur mono-piste reste accessible depuis le menu **Édition → Ouvrir l’éditeur audio...**.
 
