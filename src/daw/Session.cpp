@@ -14,6 +14,69 @@ Session::Session(std::uint32_t sampleRate)
     if (sampleRate_ == 0) {
         throw std::invalid_argument("The session sample rate must be greater than zero.");
     }
+    clearHistory();
+}
+
+Session::Snapshot Session::snapshot() const
+{
+    return Snapshot{tracks_, nextId_, tempoBpm_, timeSignatureNumerator_, timeSignatureDenominator_,
+                    ticksPerQuarterNote_};
+}
+
+void Session::restore(const Snapshot& snapshot)
+{
+    tracks_ = snapshot.tracks;
+    nextId_ = snapshot.nextId;
+    tempoBpm_ = snapshot.tempoBpm;
+    timeSignatureNumerator_ = snapshot.timeSignatureNumerator;
+    timeSignatureDenominator_ = snapshot.timeSignatureDenominator;
+    ticksPerQuarterNote_ = snapshot.ticksPerQuarterNote;
+}
+
+void Session::recordState()
+{
+    if (historyIndex_ + 1 < history_.size()) {
+        history_.erase(history_.begin() + historyIndex_ + 1, history_.end());
+    }
+    history_.push_back(snapshot());
+    historyIndex_ = history_.size() - 1;
+}
+
+bool Session::undo()
+{
+    if (!canUndo()) {
+        return false;
+    }
+    --historyIndex_;
+    restore(history_[historyIndex_]);
+    return true;
+}
+
+bool Session::redo()
+{
+    if (!canRedo()) {
+        return false;
+    }
+    ++historyIndex_;
+    restore(history_[historyIndex_]);
+    return true;
+}
+
+bool Session::canUndo() const
+{
+    return historyIndex_ > 0;
+}
+
+bool Session::canRedo() const
+{
+    return historyIndex_ + 1 < history_.size();
+}
+
+void Session::clearHistory()
+{
+    history_.clear();
+    history_.push_back(snapshot());
+    historyIndex_ = 0;
 }
 
 std::uint64_t Session::addAudioTrack(const std::string& name)
@@ -33,7 +96,9 @@ std::uint64_t Session::addTrack(const std::string& name, TrackType type)
     track.name = name.empty() ? (type == TrackType::Audio ? "Piste audio" : "Piste MIDI") : name;
     track.type = type;
     tracks_.push_back(std::move(track));
-    return tracks_.back().id;
+    const std::uint64_t id = tracks_.back().id;
+    recordState();
+    return id;
 }
 
 bool Session::removeTrack(std::uint64_t trackId)
@@ -45,6 +110,7 @@ bool Session::removeTrack(std::uint64_t trackId)
         return false;
     }
     tracks_.erase(it);
+    recordState();
     return true;
 }
 
@@ -85,7 +151,9 @@ std::uint64_t Session::addClip(std::uint64_t trackId, AudioClip clip)
         clip.name = "Clip";
     }
     target->clips.push_back(std::move(clip));
-    return target->clips.back().id;
+    const std::uint64_t id = target->clips.back().id;
+    recordState();
+    return id;
 }
 
 std::size_t audioClipLength(const AudioClip& clip)
@@ -104,7 +172,9 @@ std::uint64_t Session::addNote(std::uint64_t trackId, MidiNote note)
     }
     note.id = nextId_++;
     target->notes.push_back(note);
-    return target->notes.back().id;
+    const std::uint64_t id = target->notes.back().id;
+    recordState();
+    return id;
 }
 
 bool Session::moveClip(std::uint64_t sourceTrackId, std::uint64_t clipId, std::uint64_t targetTrackId,
@@ -124,7 +194,11 @@ bool Session::moveClip(std::uint64_t sourceTrackId, std::uint64_t clipId, std::u
         return false;
     }
     if (sourceTrackId == targetTrackId) {
+        if (clip->startFrame == startFrame) {
+            return true;
+        }
         clip->startFrame = startFrame;
+        recordState();
         return true;
     }
 
@@ -132,6 +206,7 @@ bool Session::moveClip(std::uint64_t sourceTrackId, std::uint64_t clipId, std::u
     source->clips.erase(clip);
     moved.startFrame = startFrame;
     target->clips.push_back(std::move(moved));
+    recordState();
     return true;
 }
 
@@ -166,6 +241,7 @@ bool Session::splitClip(std::uint64_t trackId, std::uint64_t clipId, std::size_t
     right.name = clip->name + " (suite)";
     clip->lengthFrames = relativeFrame;
     target->clips.insert(clip + 1, std::move(right));
+    recordState();
     return true;
 }
 
@@ -206,6 +282,7 @@ bool Session::trimClip(std::uint64_t trackId, std::uint64_t clipId, std::size_t 
     clip->startFrame = newStartFrame;
     clip->sourceOffsetFrames = newSourceOffset;
     clip->lengthFrames = newLengthFrames;
+    recordState();
     return true;
 }
 
@@ -239,6 +316,7 @@ bool Session::addClipVolumePoint(std::uint64_t trackId, std::uint64_t clipId, st
     } else {
         envelope.insert(point, VolumePoint{sourceFrame, gain});
     }
+    recordState();
     return true;
 }
 
@@ -259,6 +337,7 @@ bool Session::setClipVolumePointGain(std::uint64_t trackId, std::uint64_t clipId
         return false;
     }
     clip->volumeEnvelope[pointIndex].gain = gain;
+    recordState();
     return true;
 }
 
@@ -281,16 +360,13 @@ bool Session::moveClipVolumePoint(std::uint64_t trackId, std::uint64_t clipId, s
     }
 
     auto& envelope = clip->volumeEnvelope;
-    envelope.erase(envelope.begin() + pointIndex);
-    const auto point = std::lower_bound(envelope.begin(), envelope.end(), sourceFrame,
-                                        [](const VolumePoint& item, std::size_t frame) {
-        return item.frame < frame;
-    });
-    if (point != envelope.end() && point->frame == sourceFrame) {
-        point->gain = gain;
-    } else {
-        envelope.insert(point, VolumePoint{sourceFrame, gain});
+    if ((pointIndex > 0 && sourceFrame <= envelope[pointIndex - 1].frame)
+        || (pointIndex + 1 < envelope.size() && sourceFrame >= envelope[pointIndex + 1].frame)) {
+        return false;
     }
+    envelope[pointIndex].frame = sourceFrame;
+    envelope[pointIndex].gain = gain;
+    recordState();
     return true;
 }
 
@@ -307,6 +383,7 @@ bool Session::removeClip(std::uint64_t trackId, std::uint64_t clipId)
         return false;
     }
     target->clips.erase(it);
+    recordState();
     return true;
 }
 
@@ -323,6 +400,73 @@ bool Session::removeNote(std::uint64_t trackId, std::uint64_t noteId)
         return false;
     }
     target->notes.erase(it);
+    recordState();
+    return true;
+}
+
+bool Session::setTrackVolume(std::uint64_t trackId, float volume)
+{
+    Track* target = track(trackId);
+    if (target == nullptr || !std::isfinite(volume)) {
+        return false;
+    }
+    target->volume = std::clamp(volume, 0.0F, 2.0F);
+    recordState();
+    return true;
+}
+
+bool Session::setTrackPan(std::uint64_t trackId, float pan)
+{
+    Track* target = track(trackId);
+    if (target == nullptr || !std::isfinite(pan)) {
+        return false;
+    }
+    target->pan = std::clamp(pan, -1.0F, 1.0F);
+    recordState();
+    return true;
+}
+
+bool Session::setTrackMuted(std::uint64_t trackId, bool muted)
+{
+    Track* target = track(trackId);
+    if (target == nullptr) {
+        return false;
+    }
+    target->muted = muted;
+    recordState();
+    return true;
+}
+
+bool Session::setTrackSolo(std::uint64_t trackId, bool solo)
+{
+    Track* target = track(trackId);
+    if (target == nullptr) {
+        return false;
+    }
+    target->solo = solo;
+    recordState();
+    return true;
+}
+
+bool Session::replaceClipBuffer(std::uint64_t trackId, std::uint64_t clipId, AudioBuffer buffer)
+{
+    Track* target = track(trackId);
+    if (target == nullptr || target->type != TrackType::Audio || buffer.isEmpty()
+        || buffer.sampleRate() != sampleRate_) {
+        return false;
+    }
+    const auto clip = std::find_if(target->clips.begin(), target->clips.end(), [clipId](const AudioClip& item) {
+        return item.id == clipId;
+    });
+    if (clip == target->clips.end()) {
+        return false;
+    }
+    clip->buffer = std::move(buffer);
+    clip->sourceOffsetFrames = 0;
+    clip->lengthFrames = 0;
+    clip->volumeEnvelope = makeVolumeEnvelope(clip->buffer.frameCount(), clip->gain);
+    clip->waveform.clear();
+    recordState();
     return true;
 }
 
@@ -353,6 +497,7 @@ void Session::setTempoBpm(double bpm)
         throw std::invalid_argument("The tempo must be greater than zero.");
     }
     tempoBpm_ = bpm;
+    recordState();
 }
 
 int Session::timeSignatureNumerator() const
@@ -372,6 +517,7 @@ void Session::setTimeSignature(int numerator, int denominator)
     }
     timeSignatureNumerator_ = numerator;
     timeSignatureDenominator_ = denominator;
+    recordState();
 }
 
 std::size_t Session::ticksPerQuarterNote() const

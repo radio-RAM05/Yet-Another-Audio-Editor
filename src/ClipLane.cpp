@@ -314,10 +314,6 @@ void ClipLane::paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& cli
         previewEnvelope = clip.volumeEnvelope;
         previewEnvelope[volumePointIndex_].frame = dragVolumeFrame_;
         previewEnvelope[volumePointIndex_].gain = dragVolumeGain_;
-        std::sort(previewEnvelope.begin(), previewEnvelope.end(), [](const yaee::VolumePoint& left,
-                                                                    const yaee::VolumePoint& right) {
-            return left.frame < right.frame;
-        });
         envelope = &previewEnvelope;
     }
     const auto gainAt = [&](std::size_t sourceFrame) {
@@ -523,7 +519,26 @@ void ClipLane::mouseMoveEvent(QMouseEvent* event)
             const std::size_t currentFrame = frameAt(event->pos().x());
             const std::size_t relativeFrame = currentFrame > clip->startFrame
                 ? std::min(currentFrame - clip->startFrame, clipLength) : 0;
-            dragVolumeFrame_ = std::min(maximumFrame, minimumFrame + relativeFrame);
+            const std::size_t desiredFrame = std::min(maximumFrame, minimumFrame + relativeFrame);
+            std::size_t lowerFrame = minimumFrame;
+            std::size_t upperFrame = maximumFrame;
+            const auto& envelope = clip->volumeEnvelope;
+            if (volumePointIndex_ < envelope.size()) {
+                if (volumePointIndex_ > 0) {
+                    const std::size_t previousFrame = envelope[volumePointIndex_ - 1].frame;
+                    lowerFrame = std::max(lowerFrame, previousFrame < maximumFrame ? previousFrame + 1 : previousFrame);
+                }
+                if (volumePointIndex_ + 1 < envelope.size()) {
+                    const std::size_t nextFrame = envelope[volumePointIndex_ + 1].frame;
+                    upperFrame = std::min(upperFrame, nextFrame == 0 ? 0 : nextFrame - 1);
+                }
+            }
+            dragVolumeFrame_ = desiredFrame;
+            if (lowerFrame <= upperFrame) {
+                dragVolumeFrame_ = std::clamp(desiredFrame, lowerFrame, upperFrame);
+            } else if (volumePointIndex_ < envelope.size()) {
+                dragVolumeFrame_ = envelope[volumePointIndex_].frame;
+            }
             updateVolumePointTooltip(event->pos());
             update();
             event->accept();
@@ -644,6 +659,10 @@ void ClipLane::mouseDoubleClickEvent(QMouseEvent* event)
         const std::uint64_t clipId = clipAt(frame);
         if (clipId != 0) {
             const yaee::AudioClip* clip = findClip(clipId);
+            if (clip == nullptr || !envelopeLineAt(*clip, event->pos())) {
+                QWidget::mouseDoubleClickEvent(event);
+                return;
+            }
             const QRect clipRect = clipRectangle(*clip, clip->startFrame);
             const float gain = static_cast<float>(clipRect.bottom() - event->pos().y())
                 / std::max(1, clipRect.height() - 1);

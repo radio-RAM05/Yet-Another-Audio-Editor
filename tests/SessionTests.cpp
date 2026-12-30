@@ -129,26 +129,64 @@ void testVolumePointMovement()
 
     expect(session.addClipVolumePoint(trackId, clipId, 2, 0.25F), "The first volume point must be added.");
     expect(session.addClipVolumePoint(trackId, clipId, 6, 0.5F), "The second volume point must be added.");
-    expect(session.moveClipVolumePoint(trackId, clipId, 1, 7, 0.75F), "A volume point must move horizontally.");
+    expect(session.moveClipVolumePoint(trackId, clipId, 1, 4, 0.75F), "A volume point must move horizontally.");
 
     const auto& envelope = session.track(trackId)->clips.front().volumeEnvelope;
     expect(envelope.size() == 4, "Moving a point must preserve the point count.");
-    expect(envelope[0].frame == 0 && envelope[1].frame == 6 && envelope[2].frame == 7
+    expect(envelope[0].frame == 0 && envelope[1].frame == 4 && envelope[2].frame == 6
                && envelope[3].frame == 10,
            "Moved points must remain sorted by source frame.");
-    expect(envelope[2].gain == 0.75F, "Moving a point must preserve its new gain.");
+    expect(envelope[1].gain == 0.75F, "Moving a point must preserve its new gain.");
 
-    expect(session.moveClipVolumePoint(trackId, clipId, 2, 1, 0.5F), "A point must be able to cross its neighbours.");
-    expect(envelope[1].frame == 1 && envelope[2].frame == 6, "Crossing a neighbour must reorder the envelope.");
+    expect(!session.moveClipVolumePoint(trackId, clipId, 1, 7, 0.5F),
+           "A point must not cross its next neighbour.");
+    expect(envelope[1].frame == 4 && envelope[1].gain == 0.75F,
+           "A rejected crossing must preserve the original point.");
+    expect(session.moveClipVolumePoint(trackId, clipId, 2, 5, 0.5F),
+           "A point must be able to move between its neighbours.");
+    expect(!session.moveClipVolumePoint(trackId, clipId, 2, 4, 0.5F),
+           "A point must not move onto its previous neighbour.");
     expect(!session.moveClipVolumePoint(trackId, clipId, 1, 11, 0.5F),
            "A point must not move beyond the source buffer.");
     expect(!session.moveClipVolumePoint(trackId, clipId, 1, 2, -0.1F),
            "A point must not receive a negative gain.");
+}
 
-    expect(session.moveClipVolumePoint(trackId, clipId, 1, 6, 0.25F),
-           "Moving onto another point must be handled.");
-    expect(envelope.size() == 3 && envelope[1].frame == 6 && envelope[1].gain == 0.25F,
-           "Moving onto another point must merge the points.");
+void testUndoRedo()
+{
+    Session session(48000);
+    const std::uint64_t trackId = session.addAudioTrack("Audio");
+    session.clearHistory();
+
+    AudioClip first;
+    first.buffer = AudioBuffer(48000, 1, std::vector<float>(4, 0.0F));
+    session.addClip(trackId, first);
+    AudioClip second;
+    second.buffer = first.buffer;
+    session.addClip(trackId, second);
+    expect(session.track(trackId)->clips.size() == 2, "Two clips must be present before undo.");
+
+    expect(session.undo(), "The first undo must succeed.");
+    expect(session.track(trackId)->clips.size() == 1, "The first undo must remove only the latest clip.");
+    expect(session.undo(), "The second undo must succeed.");
+    expect(session.track(trackId)->clips.empty(), "The second undo must restore the earlier session state.");
+    expect(session.redo(), "The first redo must succeed.");
+    expect(session.redo(), "The second redo must succeed.");
+    expect(session.track(trackId)->clips.size() == 2, "Redo must restore both clips.");
+
+    expect(session.undo(), "Undo before a new branch must succeed.");
+    AudioClip third;
+    third.buffer = first.buffer;
+    session.addClip(trackId, third);
+    expect(!session.canRedo(), "A new mutation must clear the redo branch.");
+    expect(session.undo(), "Undo of the new branch must succeed.");
+    expect(session.track(trackId)->clips.size() == 1, "The new branch must restore its previous state.");
+    expect(session.redo(), "Redo of the new branch must succeed.");
+    expect(session.track(trackId)->clips.size() == 2, "The new branch must be restorable.");
+
+    expect(session.setTrackVolume(trackId, 0.5F), "A mixer change must be editable.");
+    expect(session.undo(), "Undo of a mixer change must succeed.");
+    expect(session.track(trackId)->volume == 1.0F, "Undo must restore the previous mixer value.");
 }
 
 void testSessionParameters()
@@ -198,6 +236,7 @@ int main()
         {"MoveClipBetweenTracks", testMoveClipBetweenTracks},
         {"ClipEditing", testClipEditing},
         {"VolumePointMovement", testVolumePointMovement},
+        {"UndoRedo", testUndoRedo},
         {"SessionParameters", testSessionParameters},
     };
 

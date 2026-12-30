@@ -59,6 +59,9 @@ private:
     void openLimiter();
     void splitSelectedClip();
     void deleteSelectedClip();
+    void undo();
+    void redo();
+    void updateUndoActions();
     void loadSettings();
     void initializeAudioDevices();
     void rebuildTracks();
@@ -100,6 +103,8 @@ private:
     QAction* limiterAction_ = nullptr;
     QAction* splitClipAction_ = nullptr;
     QAction* deleteClipAction_ = nullptr;
+    QAction* undoAction_ = nullptr;
+    QAction* redoAction_ = nullptr;
     QAction* playAction_ = nullptr;
     QAction* stopAction_ = nullptr;
     QAction* recordAction_ = nullptr;

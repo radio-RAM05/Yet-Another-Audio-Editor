@@ -248,6 +248,13 @@ DawWindow::DawWindow(QWidget* parent)
     connect(quitAction_, &QAction::triggered, this, &QWidget::close);
 
     QMenu* editMenu = menuBar()->addMenu(tr("&Édition"));
+    undoAction_ = editMenu->addAction(tr("Ann&uler"));
+    undoAction_->setShortcut(QKeySequence::Undo);
+    connect(undoAction_, &QAction::triggered, this, [this] { undo(); });
+    redoAction_ = editMenu->addAction(tr("Rétabli&r"));
+    redoAction_->setShortcut(QKeySequence::Redo);
+    connect(redoAction_, &QAction::triggered, this, [this] { redo(); });
+    editMenu->addSeparator();
     QAction* legacyEditorAction = editMenu->addAction(tr("Ouvrir l’&éditeur audio..."));
     connect(legacyEditorAction, &QAction::triggered, this, [this] { openLegacyEditor(); });
 
@@ -274,6 +281,10 @@ DawWindow::DawWindow(QWidget* parent)
     saveSelectionAction_->setToolTip(tr("Sauver la zone sélectionnée"));
     settingsAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogDetailedView));
     settingsAction_->setToolTip(tr("Ouvrir les réglages de l’application"));
+    undoAction_->setIcon(style()->standardIcon(QStyle::SP_ArrowBack));
+    undoAction_->setToolTip(tr("Annuler la dernière modification"));
+    redoAction_->setIcon(style()->standardIcon(QStyle::SP_ArrowForward));
+    redoAction_->setToolTip(tr("Rétablir la modification annulée"));
 
     auto* editToolBar = addToolBar(tr("Outils audio"));
     editToolBar->setObjectName(QStringLiteral("audioToolsToolBar"));
@@ -282,6 +293,8 @@ DawWindow::DawWindow(QWidget* parent)
     editToolBar->addAction(importAction_);
     editToolBar->addAction(splitClipAction_);
     editToolBar->addAction(deleteClipAction_);
+    editToolBar->addAction(undoAction_);
+    editToolBar->addAction(redoAction_);
     editToolBar->addSeparator();
     editToolBar->addAction(saveClipAction_);
     editToolBar->addAction(saveMixAction_);
@@ -305,6 +318,7 @@ DawWindow::DawWindow(QWidget* parent)
 
     session_.addAudioTrack(QStringLiteral("Piste 1").toStdString());
     session_.addAudioTrack(QStringLiteral("Piste 2").toStdString());
+    session_.clearHistory();
     rebuildTracks();
     loadSettings();
     statusBar()->showMessage(tr("Importez un fichier audio pour créer un clip."));
@@ -469,6 +483,48 @@ void DawWindow::deleteSelectedClip()
     statusBar()->showMessage(tr("Clip supprimé."));
 }
 
+void DawWindow::undo()
+{
+    if (!session_.undo()) {
+        return;
+    }
+    if (playing_) {
+        stopPlayback();
+    }
+    selectedTrackId_ = 0;
+    selectedClipId_ = 0;
+    hasSelection_ = false;
+    rebuildTracks();
+    refreshPlayhead();
+    statusBar()->showMessage(tr("Dernière modification annulée."));
+}
+
+void DawWindow::redo()
+{
+    if (!session_.redo()) {
+        return;
+    }
+    if (playing_) {
+        stopPlayback();
+    }
+    selectedTrackId_ = 0;
+    selectedClipId_ = 0;
+    hasSelection_ = false;
+    rebuildTracks();
+    refreshPlayhead();
+    statusBar()->showMessage(tr("Modification rétablie."));
+}
+
+void DawWindow::updateUndoActions()
+{
+    if (undoAction_ != nullptr) {
+        undoAction_->setEnabled(session_.canUndo());
+    }
+    if (redoAction_ != nullptr) {
+        redoAction_->setEnabled(session_.canRedo());
+    }
+}
+
 void DawWindow::removeTrack(std::uint64_t trackId)
 {
     if (!session_.removeTrack(trackId)) {
@@ -508,6 +564,8 @@ void DawWindow::openSettings()
     bindings.push_back({tr("Sauver la sélection"), saveSelectionAction_});
     bindings.push_back({tr("Diviser le clip"), splitClipAction_});
     bindings.push_back({tr("Supprimer le clip"), deleteClipAction_});
+    bindings.push_back({tr("Annuler"), undoAction_});
+    bindings.push_back({tr("Rétablir"), redoAction_});
     bindings.push_back({tr("Limiter"), limiterAction_});
     bindings.push_back({tr("Lecture / Pause"), playAction_});
     bindings.push_back({tr("Arrêt"), stopAction_});
@@ -558,6 +616,8 @@ void DawWindow::loadSettings()
         {tr("Sauver la sélection"), saveSelectionAction_},
         {tr("Diviser le clip"), splitClipAction_},
         {tr("Supprimer le clip"), deleteClipAction_},
+        {tr("Annuler"), undoAction_},
+        {tr("Rétablir"), redoAction_},
         {tr("Limiter"), limiterAction_},
         {tr("Lecture / Pause"), playAction_},
         {tr("Arrêt"), stopAction_},
@@ -814,24 +874,20 @@ void DawWindow::rebuildTracks()
 
         const std::uint64_t trackId = track.id;
         connect(muteBox, &QCheckBox::toggled, this, [this, trackId](bool checked) {
-            if (yaee::Track* target = session_.track(trackId)) {
-                target->muted = checked;
-            }
+            session_.setTrackMuted(trackId, checked);
+            updateUndoActions();
         });
         connect(soloBox, &QCheckBox::toggled, this, [this, trackId](bool checked) {
-            if (yaee::Track* target = session_.track(trackId)) {
-                target->solo = checked;
-            }
+            session_.setTrackSolo(trackId, checked);
+            updateUndoActions();
         });
         connect(volumeSlider, &QSlider::valueChanged, this, [this, trackId](int value) {
-            if (yaee::Track* target = session_.track(trackId)) {
-                target->volume = value / 100.0F;
-            }
+            session_.setTrackVolume(trackId, value / 100.0F);
+            updateUndoActions();
         });
         connect(panSlider, &QSlider::valueChanged, this, [this, trackId](int value) {
-            if (yaee::Track* target = session_.track(trackId)) {
-                target->pan = value / 100.0F;
-            }
+            session_.setTrackPan(trackId, value / 100.0F);
+            updateUndoActions();
         });
         connect(removeButton, &QPushButton::clicked, this, [this, trackId] { removeTrack(trackId); });
         connect(lane, &ClipLane::clipSelected, this, [this](quint64 trackId, quint64 clipId) {
@@ -931,7 +987,7 @@ void DawWindow::rebuildTracks()
             selectedTrackId_ = trackId;
             selectedClipId_ = clipId;
             refreshClipLanes();
-            statusBar()->showMessage(tr("Point d’enveloppe ajouté. Double-clic pour en ajouter un autre."));
+            statusBar()->showMessage(tr("Cliquez sur la ligne d’enveloppe pour ajouter un point."));
         });
         connect(lane, &ClipLane::clipVolumePointChanged, this, [this](quint64 trackId, quint64 clipId,
                                                                       quint64 pointIndex, quint64 sourceFrame, float gain) {
@@ -948,6 +1004,7 @@ void DawWindow::rebuildTracks()
     tracksLayout_->addStretch();
     updateTimelineView();
     updateSaveActions();
+    updateUndoActions();
 }
 
 void DawWindow::updateSelection(std::uint64_t trackId, std::uint64_t clipId, std::size_t startFrame,
@@ -988,6 +1045,7 @@ void DawWindow::refreshClipLanes()
     }
     updateTimelineView();
     updateSaveActions();
+    updateUndoActions();
 }
 
 std::uint64_t DawWindow::trackIdAtGlobalPosition(const QPoint& position) const

@@ -80,6 +80,17 @@ public:
                              std::size_t sourceFrame, float gain);
     bool removeClip(std::uint64_t trackId, std::uint64_t clipId);
     bool removeNote(std::uint64_t trackId, std::uint64_t noteId);
+    bool setTrackVolume(std::uint64_t trackId, float volume);
+    bool setTrackPan(std::uint64_t trackId, float pan);
+    bool setTrackMuted(std::uint64_t trackId, bool muted);
+    bool setTrackSolo(std::uint64_t trackId, bool solo);
+    bool replaceClipBuffer(std::uint64_t trackId, std::uint64_t clipId, AudioBuffer buffer);
+
+    bool undo();
+    bool redo();
+    bool canUndo() const;
+    bool canRedo() const;
+    void clearHistory();
 
     std::size_t contentDurationFrames() const;
     std::uint32_t sampleRate() const;
@@ -91,7 +102,20 @@ public:
     std::size_t ticksPerQuarterNote() const;
 
 private:
+    struct Snapshot
+    {
+        std::vector<Track> tracks;
+        std::uint64_t nextId = 1;
+        double tempoBpm = 120.0;
+        int timeSignatureNumerator = 4;
+        int timeSignatureDenominator = 4;
+        std::size_t ticksPerQuarterNote = 480;
+    };
+
     std::uint64_t addTrack(const std::string& name, TrackType type);
+    Snapshot snapshot() const;
+    void restore(const Snapshot& snapshot);
+    void recordState();
 
     std::uint64_t nextId_ = 1;
     std::uint32_t sampleRate_;
@@ -100,6 +124,8 @@ private:
     int timeSignatureDenominator_ = 4;
     std::size_t ticksPerQuarterNote_ = 480;
     std::vector<Track> tracks_;
+    std::vector<Snapshot> history_;
+    std::size_t historyIndex_ = 0;
 };
 
 }
