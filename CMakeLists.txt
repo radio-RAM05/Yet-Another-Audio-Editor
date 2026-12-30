@@ -135,9 +135,13 @@ if(YAEE_ENABLE_VST3)
 endif()
 
 if(YAEE_BUILD_GUI)
-    find_package(Qt6 COMPONENTS Widgets QUIET)
+    set(YAEE_QT_COMPONENTS Widgets)
+    if(YAEE_HAS_VST3)
+        list(APPEND YAEE_QT_COMPONENTS Concurrent)
+    endif()
+    find_package(Qt6 COMPONENTS ${YAEE_QT_COMPONENTS} QUIET)
     if(NOT Qt6_FOUND)
-        find_package(Qt5 COMPONENTS Widgets QUIET)
+        find_package(Qt5 COMPONENTS ${YAEE_QT_COMPONENTS} QUIET)
     endif()
 
     if(Qt6_FOUND)
@@ -169,10 +173,10 @@ if(YAEE_BUILD_GUI)
                 src/Vst3PluginDialog.cpp
                 src/Vst3PluginDialog.h
             )
-            target_link_libraries(yet-another-audio-editor PRIVATE yaee_vst3)
+            target_link_libraries(yet-another-audio-editor PRIVATE yaee_vst3 Qt${YAEE_QT_VERSION}::Concurrent)
         endif()
     else()
-        message(WARNING "Qt Widgets was not found; the GUI target will not be built.")
+        message(WARNING "Qt Widgets and the required Qt components were not found; the GUI target will not be built.")
     endif()
 endif()
 

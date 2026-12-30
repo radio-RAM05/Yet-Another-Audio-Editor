@@ -3,6 +3,7 @@
 #include <QAbstractItemView>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -13,26 +14,29 @@
 #include <QTableWidget>
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 #include <string>
+#include <utility>
 
-Vst3PluginDialog::Vst3PluginDialog(yaee::Vst3Host* host, QWidget* parent)
+Vst3PluginDialog::Vst3PluginDialog(std::shared_ptr<yaee::Vst3Host> host, QWidget* parent)
     : QDialog(parent),
-      host_(host)
+      host_(std::move(host))
 {
     setWindowTitle(tr("Plugins VST3"));
+    setModal(true);
     resize(820, 540);
 
     auto* layout = new QVBoxLayout(this);
     auto* buttons = new QHBoxLayout;
-    auto* scanDefaultButton = new QPushButton(tr("Dossiers VST3 standard"), this);
-    auto* scanDirectoryButton = new QPushButton(tr("Scanner un dossier..."), this);
-    auto* loadButton = new QPushButton(tr("Charger"), this);
-    auto* unloadButton = new QPushButton(tr("Décharger"), this);
-    buttons->addWidget(scanDefaultButton);
-    buttons->addWidget(scanDirectoryButton);
-    buttons->addWidget(loadButton);
-    buttons->addWidget(unloadButton);
+    scanDefaultButton_ = new QPushButton(tr("Dossiers VST3 standard"), this);
+    scanDirectoryButton_ = new QPushButton(tr("Scanner un dossier..."), this);
+    loadButton_ = new QPushButton(tr("Charger"), this);
+    unloadButton_ = new QPushButton(tr("Décharger"), this);
+    buttons->addWidget(scanDefaultButton_);
+    buttons->addWidget(scanDirectoryButton_);
+    buttons->addWidget(loadButton_);
+    buttons->addWidget(unloadButton_);
     buttons->addStretch();
     layout->addLayout(buttons);
 
@@ -54,23 +58,17 @@ Vst3PluginDialog::Vst3PluginDialog(yaee::Vst3Host* host, QWidget* parent)
     statusLabel_->setWordWrap(true);
     layout->addWidget(statusLabel_);
 
-    connect(scanDefaultButton, &QPushButton::clicked, this, [this] { scanDefault(); });
-    connect(scanDirectoryButton, &QPushButton::clicked, this, [this] { scanDirectory(); });
-    connect(loadButton, &QPushButton::clicked, this, [this] { loadSelected(); });
-    connect(unloadButton, &QPushButton::clicked, this, [this] { unloadPlugin(); });
+    connect(scanDefaultButton_, &QPushButton::clicked, this, [this] { scanDefault(); });
+    connect(scanDirectoryButton_, &QPushButton::clicked, this, [this] { scanDirectory(); });
+    connect(loadButton_, &QPushButton::clicked, this, [this] { loadSelected(); });
+    connect(unloadButton_, &QPushButton::clicked, this, [this] { unloadPlugin(); });
 
     scanDefault();
 }
 
 void Vst3PluginDialog::scanDefault()
 {
-    std::string error;
-    plugins_ = host_->scanDefault(&error);
-    refreshPluginList();
-    refreshParameters();
-    if (!error.empty()) {
-        statusLabel_->setText(QString::fromStdString(error));
-    }
+    startScan(true, {});
 }
 
 void Vst3PluginDialog::scanDirectory()
@@ -80,14 +78,51 @@ void Vst3PluginDialog::scanDirectory()
     if (directory.isEmpty()) {
         return;
     }
+    startScan(false, directory.toStdString());
+}
 
-    std::string error;
-    plugins_ = host_->scanDirectory(directory.toStdString(), &error);
-    refreshPluginList();
-    refreshParameters();
-    if (!error.empty()) {
-        statusLabel_->setText(QString::fromStdString(error));
+void Vst3PluginDialog::startScan(bool defaultDirectory, const std::string& directory)
+{
+    if (scanInProgress_) {
+        return;
     }
+    setScanInProgress(true);
+    statusLabel_->setText(tr("Scan des plugins VST3 en cours..."));
+
+    auto* watcher = new QFutureWatcher<Vst3ScanResult>(this);
+    scanWatcher_ = watcher;
+    connect(watcher, &QFutureWatcher<Vst3ScanResult>::finished, this, [this, watcher] {
+        Vst3ScanResult result = watcher->result();
+        plugins_ = std::move(result.plugins);
+        refreshPluginList();
+        refreshParameters();
+        if (!result.error.empty()) {
+            statusLabel_->setText(QString::fromStdString(result.error));
+        }
+        setScanInProgress(false);
+        scanWatcher_ = nullptr;
+        watcher->deleteLater();
+    });
+
+    std::shared_ptr<yaee::Vst3Host> host = host_;
+    watcher->setFuture(QtConcurrent::run([host, defaultDirectory, directory]() {
+        Vst3ScanResult result;
+        if (defaultDirectory) {
+            result.plugins = host->scanDefault(&result.error);
+        } else {
+            result.plugins = host->scanDirectory(directory, &result.error);
+        }
+        return result;
+    }));
+}
+
+void Vst3PluginDialog::setScanInProgress(bool inProgress)
+{
+    scanInProgress_ = inProgress;
+    scanDefaultButton_->setEnabled(!inProgress);
+    scanDirectoryButton_->setEnabled(!inProgress);
+    loadButton_->setEnabled(!inProgress);
+    unloadButton_->setEnabled(!inProgress);
 }
 
 void Vst3PluginDialog::loadSelected()

@@ -505,8 +505,8 @@ void Vst3Host::unload()
 
 bool Vst3Host::isLoaded() const
 {
-    std::lock_guard<std::mutex> lock(impl_->mutex);
-    return impl_->component != nullptr;
+    std::unique_lock<std::mutex> lock(impl_->mutex, std::try_to_lock);
+    return lock.owns_lock() && impl_->component != nullptr;
 }
 
 Vst3PluginInfo Vst3Host::loadedPlugin() const

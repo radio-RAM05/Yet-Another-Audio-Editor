@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 class ClipLane;
@@ -62,7 +63,7 @@ private:
     QPushButton* recordButton_ = nullptr;
     yaee::RecordEngine* recordEngine_ = nullptr;
     yaee::PlaybackEngine* playbackEngine_ = nullptr;
-    yaee::Vst3Host* vst3Host_ = nullptr;
+    std::shared_ptr<yaee::Vst3Host> vst3Host_;
     bool recording_ = false;
     std::size_t recordingStartFrame_ = 0;
     QCheckBox* loopCheckBox_ = nullptr;

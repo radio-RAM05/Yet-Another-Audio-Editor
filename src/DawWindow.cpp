@@ -87,7 +87,7 @@ DawWindow::DawWindow(QWidget* parent)
     setWindowTitle(QStringLiteral("Yet Another Audio Editor — DAW"));
     resize(1200, 700);
 #ifdef YAEE_HAS_VST3
-    vst3Host_ = new yaee::Vst3Host();
+    vst3Host_ = std::make_shared<yaee::Vst3Host>();
 #endif
     setPalette(dawPalette());
     QApplication::setPalette(dawPalette());
@@ -239,7 +239,7 @@ DawWindow::~DawWindow()
     delete recordEngine_;
 #endif
 #ifdef YAEE_HAS_VST3
-    delete vst3Host_;
+    vst3Host_.reset();
 #endif
 }
 
