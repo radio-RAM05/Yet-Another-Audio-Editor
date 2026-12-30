@@ -15,9 +15,11 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 ## Fondation DAW
 
 - interface sombre multitrack avec timeline et transport ;
+- vue monopiste intégrée commutable avec la vue multipiste via le bouton **Vue monopiste / Vue multipiste** ;
 - pistes audio et MIDI, clips audio et notes MIDI dans le modèle de session ;
 - import WAV/MP3 en arrière-plan avec forme d’onde mise en cache et résolution adaptative au zoom, sélection et déplacement des clips à la souris, y compris entre pistes audio ;
 - division et suppression des clips via le menu contextuel, la touche Suppr ou la touche S à la tête de lecture ;
+- annulation et rétablissement multi-niveaux des modifications de session, avec **Ctrl-Z** par défaut pour annuler ;
 - rognage non destructif des bords et enveloppe de volume modifiable uniquement par clic sur sa ligne, avec glisser horizontal ou vertical des points sans croisement, niveau en dB au survol et application à la lecture ;
 - sauvegarde du clip, du mixage ou de la sélection audio (zone choisie avec Maj + glisser), avec raccourcis modifiables dans les réglages ;
 - contrôles de volume, panoramique, mute et solo par piste ;
@@ -31,7 +33,7 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 - zoom de la timeline avec la molette dans la règle et déplacement de la tête de lecture au clic sur un clip ;
 - réglages de l’application pour modifier les raccourcis clavier et choisir les périphériques audio ;
 
-L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. L’édition MIDI interactive reste à venir. L’ancien éditeur mono-piste reste accessible depuis le menu **Édition → Ouvrir l’éditeur audio...**.
+L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. L’édition MIDI interactive reste à venir. La vue monopiste est intégrée à la fenêtre principale et peut être activée avec le bouton **Vue monopiste**.
 
 ## Plugins VST3 (optionnel)
 
@@ -62,4 +64,4 @@ Si Qt Widgets est absent, CMake configure le projet sans générer la cible de l
 
 ## Utilisation
 
-Dans la fenêtre DAW, importez un fichier WAV ou MP3 via **Fichier → Importer audio**, ajoutez des pistes audio ou MIDI, puis sélectionnez ou déplacez les clips sur la timeline. Les contrôles de mixage se trouvent dans les en-têtes de piste. La lecture utilise le périphérique de sortie sélectionné et mixe les pistes non mutées. L’ancien éditeur mono-piste reste disponible via **Édition → Ouvrir l’éditeur audio...**.
+Dans la fenêtre DAW, importez un fichier WAV ou MP3 via **Fichier → Importer audio**, ajoutez des pistes audio ou MIDI, puis sélectionnez ou déplacez les clips sur la timeline. Les contrôles de mixage se trouvent dans les en-têtes de piste. La lecture utilise le périphérique de sortie sélectionné et mixe les pistes non mutées. Utilisez **Vue monopiste** pour éditer le clip sélectionné dans la vue intégrée, puis revenez à **Vue multipiste** pour appliquer vos modifications.

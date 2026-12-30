@@ -41,6 +41,7 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QSlider>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTimer>
@@ -163,6 +164,12 @@ DawWindow::DawWindow(QWidget* parent)
     connect(limiterAction_, &QAction::triggered, this, [this] { openLimiter(); });
     addAction(limiterAction_);
 
+    viewModeAction_ = new QAction(tr("Vue monopiste"), this);
+    viewModeAction_->setCheckable(true);
+    viewModeAction_->setToolTip(tr("Basculer entre les vues monopiste et multipiste"));
+    connect(viewModeAction_, &QAction::triggered, this, [this] { toggleViewMode(); });
+    addAction(viewModeAction_);
+
     loopCheckBox_ = new QCheckBox(tr("Boucle"), central);
     transportLayout->addWidget(loopCheckBox_);
 
@@ -209,7 +216,13 @@ DawWindow::DawWindow(QWidget* parent)
     connect(meterTimer_, &QTimer::timeout, this, [this] { updateVuMeter(); });
     meterTimer_->start();
 
-    setCentralWidget(central);
+    multiTrackView_ = central;
+    viewStack_ = new QStackedWidget(this);
+    viewStack_->addWidget(multiTrackView_);
+    singleTrackView_ = new MainWindow(viewStack_);
+    singleTrackView_->setEmbedded(true);
+    viewStack_->addWidget(singleTrackView_);
+    setCentralWidget(viewStack_);
 
     playTimer_ = new QTimer(this);
     playTimer_->setInterval(30);
@@ -255,8 +268,7 @@ DawWindow::DawWindow(QWidget* parent)
     redoAction_->setShortcut(QKeySequence::Redo);
     connect(redoAction_, &QAction::triggered, this, [this] { redo(); });
     editMenu->addSeparator();
-    QAction* legacyEditorAction = editMenu->addAction(tr("Ouvrir l’&éditeur audio..."));
-    connect(legacyEditorAction, &QAction::triggered, this, [this] { openLegacyEditor(); });
+    editMenu->addAction(viewModeAction_);
 
     QMenu* pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
     QAction* vst3Action = pluginsMenu->addAction(tr("Plugins &VST3..."));
@@ -302,6 +314,8 @@ DawWindow::DawWindow(QWidget* parent)
     editToolBar->addSeparator();
     editToolBar->addAction(limiterAction_);
     editToolBar->addAction(settingsAction_);
+    editToolBar->addSeparator();
+    editToolBar->addAction(viewModeAction_);
 
     const QString menuStyle = QStringLiteral(
         "QMenuBar { background-color: #232323; color: #e6e6e6; }"
@@ -517,11 +531,12 @@ void DawWindow::redo()
 
 void DawWindow::updateUndoActions()
 {
+    const bool multiTrack = viewStack_ == nullptr || viewStack_->currentWidget() == multiTrackView_;
     if (undoAction_ != nullptr) {
-        undoAction_->setEnabled(session_.canUndo());
+        undoAction_->setEnabled(multiTrack && session_.canUndo());
     }
     if (redoAction_ != nullptr) {
-        redoAction_->setEnabled(session_.canRedo());
+        redoAction_->setEnabled(multiTrack && session_.canRedo());
     }
 }
 
@@ -537,11 +552,108 @@ void DawWindow::removeTrack(std::uint64_t trackId)
     rebuildTracks();
 }
 
-void DawWindow::openLegacyEditor()
+void DawWindow::toggleViewMode()
 {
-    auto* editor = new MainWindow;
-    editor->setAttribute(Qt::WA_DeleteOnClose);
-    editor->show();
+    if (viewStack_ == nullptr || multiTrackView_ == nullptr || singleTrackView_ == nullptr) {
+        return;
+    }
+
+    if (viewStack_->currentWidget() == multiTrackView_) {
+        if (playing_) {
+            stopPlayback();
+        }
+        const yaee::Track* track = session_.track(selectedTrackId_);
+        const yaee::AudioClip* selectedClip = nullptr;
+        if (track != nullptr && track->type == yaee::TrackType::Audio) {
+            const auto clip = std::find_if(track->clips.begin(), track->clips.end(), [this](const yaee::AudioClip& item) {
+                return item.id == selectedClipId_;
+            });
+            if (clip != track->clips.end()) {
+                selectedClip = &*clip;
+            }
+        }
+        if (selectedClip != nullptr) {
+            singleTrackView_->setBuffer(selectedClip->buffer);
+        } else {
+            singleTrackView_->setBuffer(yaee::AudioBuffer());
+        }
+        viewStack_->setCurrentWidget(singleTrackView_);
+        viewModeAction_->setChecked(true);
+        viewModeAction_->setText(tr("Vue multipiste"));
+        importAction_->setEnabled(false);
+        updateUndoActions();
+        statusBar()->showMessage(tr("Vue monopiste."));
+        return;
+    }
+
+    if (!applySingleTrackView()) {
+        return;
+    }
+    viewStack_->setCurrentWidget(multiTrackView_);
+    viewModeAction_->setChecked(false);
+    viewModeAction_->setText(tr("Vue monopiste"));
+    importAction_->setEnabled(importWatcher_ == nullptr);
+    rebuildTracks();
+    updateUndoActions();
+    statusBar()->showMessage(tr("Vue multipiste."));
+}
+
+bool DawWindow::applySingleTrackView()
+{
+    if (singleTrackView_ == nullptr || !singleTrackView_->isDirty() || !singleTrackView_->hasBuffer()) {
+        return true;
+    }
+
+    const yaee::AudioBuffer& buffer = singleTrackView_->buffer();
+    if (buffer.sampleRate() != session_.sampleRate()) {
+        QMessageBox::warning(this, tr("Erreur"), tr("Le taux d’échantillonnage du clip ne correspond pas à la session."));
+        return false;
+    }
+
+    std::uint64_t trackId = selectedTrackId_;
+    yaee::Track* track = session_.track(trackId);
+    if (track == nullptr || track->type != yaee::TrackType::Audio) {
+        trackId = 0;
+        for (const yaee::Track& candidate : session_.tracks()) {
+            if (candidate.type == yaee::TrackType::Audio) {
+                trackId = candidate.id;
+                break;
+            }
+        }
+        if (trackId == 0) {
+            trackId = session_.addAudioTrack("Piste audio");
+        }
+        track = session_.track(trackId);
+    }
+    if (track == nullptr) {
+        return false;
+    }
+
+    const std::uint64_t clipId = selectedClipId_;
+    const auto clip = std::find_if(track->clips.begin(), track->clips.end(), [clipId](const yaee::AudioClip& item) {
+        return item.id == clipId;
+    });
+    if (clip != track->clips.end()) {
+        if (!session_.replaceClipBuffer(trackId, clipId, buffer)) {
+            QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’appliquer la vue monopiste au clip."));
+            return false;
+        }
+    } else {
+        yaee::AudioClip newClip;
+        newClip.name = "Vue monopiste";
+        newClip.startFrame = playheadFrame_;
+        newClip.buffer = buffer;
+        newClip.volumeEnvelope = yaee::makeVolumeEnvelope(newClip.buffer.frameCount(), newClip.gain);
+        const std::uint64_t newClipId = session_.addClip(trackId, std::move(newClip));
+        if (newClipId == 0) {
+            QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter le clip monopiste."));
+            return false;
+        }
+        selectedClipId_ = newClipId;
+    }
+    selectedTrackId_ = trackId;
+    singleTrackView_->setBuffer(yaee::AudioBuffer());
+    return true;
 }
 
 void DawWindow::openLimiter()

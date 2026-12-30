@@ -14,10 +14,12 @@
 #include <vector>
 
 class ClipLane;
+class MainWindow;
 class QAction;
 class QCheckBox;
 class QLabel;
 class QPushButton;
+class QStackedWidget;
 class QTimer;
 class QVBoxLayout;
 
@@ -54,7 +56,8 @@ private:
     void addAudioTrack();
     void addMidiTrack();
     void removeTrack(std::uint64_t trackId);
-    void openLegacyEditor();
+    void toggleViewMode();
+    bool applySingleTrackView();
     void openSettings();
     void openLimiter();
     void splitSelectedClip();
@@ -91,6 +94,10 @@ private:
     double framesPerTick() const;
 
     yaee::Session session_;
+    QStackedWidget* viewStack_ = nullptr;
+    QWidget* multiTrackView_ = nullptr;
+    MainWindow* singleTrackView_ = nullptr;
+    QAction* viewModeAction_ = nullptr;
     TimelineRuler* ruler_ = nullptr;
     VuMeterWidget* vuMeter_ = nullptr;
     QTimer* meterTimer_ = nullptr;

@@ -15,6 +15,12 @@ class MainWindow : public QMainWindow
 public:
     explicit MainWindow(QWidget* parent = nullptr);
 
+    void setEmbedded(bool embedded);
+    void setBuffer(const yaee::AudioBuffer& buffer);
+    const yaee::AudioBuffer& buffer() const;
+    bool hasBuffer() const;
+    bool isDirty() const;
+
 private:
     void openFile();
     void saveFile();
@@ -34,4 +40,6 @@ private:
     QAction* fadeInAction_ = nullptr;
     QAction* fadeOutAction_ = nullptr;
     QAction* normalizeAction_ = nullptr;
+    QAction* quitAction_ = nullptr;
+    bool dirty_ = false;
 };

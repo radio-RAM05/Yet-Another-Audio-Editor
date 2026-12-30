@@ -39,15 +39,16 @@ MainWindow::MainWindow(QWidget* parent)
     connect(saveAction_, &QAction::triggered, this, [this] { saveFile(); });
 
     fileMenu->addSeparator();
-    QAction* quitAction = fileMenu->addAction(tr("&Quitter"));
-    quitAction->setShortcut(QKeySequence::Quit);
-    connect(quitAction, &QAction::triggered, this, &QWidget::close);
+    quitAction_ = fileMenu->addAction(tr("&Quitter"));
+    quitAction_->setShortcut(QKeySequence::Quit);
+    connect(quitAction_, &QAction::triggered, this, &QWidget::close);
 
     QMenu* editMenu = menuBar()->addMenu(tr("&Édition"));
     cutAction_ = editMenu->addAction(tr("Co&uper"));
     cutAction_->setShortcut(QKeySequence::Cut);
     connect(cutAction_, &QAction::triggered, this, [this] {
         engine_.cut();
+        dirty_ = true;
         refresh();
     });
 
@@ -62,6 +63,7 @@ MainWindow::MainWindow(QWidget* parent)
     pasteAction_->setShortcut(QKeySequence::Paste);
     connect(pasteAction_, &QAction::triggered, this, [this] {
         engine_.paste();
+        dirty_ = true;
         refresh();
     });
 
@@ -70,6 +72,7 @@ MainWindow::MainWindow(QWidget* parent)
     undoAction_->setShortcut(QKeySequence::Undo);
     connect(undoAction_, &QAction::triggered, this, [this] {
         engine_.undo();
+        dirty_ = true;
         refresh();
     });
 
@@ -77,6 +80,7 @@ MainWindow::MainWindow(QWidget* parent)
     redoAction_->setShortcut(QKeySequence::Redo);
     connect(redoAction_, &QAction::triggered, this, [this] {
         engine_.redo();
+        dirty_ = true;
         refresh();
     });
 
@@ -94,18 +98,21 @@ MainWindow::MainWindow(QWidget* parent)
     fadeInAction_ = effectsMenu->addAction(tr("Fondu entran&t"));
     connect(fadeInAction_, &QAction::triggered, this, [this] {
         engine_.fadeIn();
+        dirty_ = true;
         refresh();
     });
 
     fadeOutAction_ = effectsMenu->addAction(tr("Fondu sor&tant"));
     connect(fadeOutAction_, &QAction::triggered, this, [this] {
         engine_.fadeOut();
+        dirty_ = true;
         refresh();
     });
 
     normalizeAction_ = effectsMenu->addAction(tr("&Normaliser"));
     connect(normalizeAction_, &QAction::triggered, this, [this] {
         engine_.normalize();
+        dirty_ = true;
         refresh();
     });
 
@@ -116,6 +123,33 @@ MainWindow::MainWindow(QWidget* parent)
             });
 
     refresh();
+}
+
+void MainWindow::setEmbedded(bool embedded)
+{
+    quitAction_->setVisible(!embedded);
+}
+
+void MainWindow::setBuffer(const yaee::AudioBuffer& buffer)
+{
+    engine_.setBuffer(buffer);
+    dirty_ = false;
+    refresh();
+}
+
+const yaee::AudioBuffer& MainWindow::buffer() const
+{
+    return engine_.buffer();
+}
+
+bool MainWindow::hasBuffer() const
+{
+    return engine_.hasBuffer();
+}
+
+bool MainWindow::isDirty() const
+{
+    return dirty_;
 }
 
 void MainWindow::openFile()
@@ -143,6 +177,7 @@ void MainWindow::openFile()
         QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
         return;
     }
+    dirty_ = true;
     refresh();
 }
 
