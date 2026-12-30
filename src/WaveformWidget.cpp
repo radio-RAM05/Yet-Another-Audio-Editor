@@ -4,6 +4,7 @@
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPalette>
+#include <QResizeEvent>
 #include <QSizePolicy>
 #include <QString>
 #include <QWheelEvent>
@@ -29,6 +30,10 @@ void WaveformWidget::setBuffer(const yaee::AudioBuffer* buffer)
     volumeDragging_ = false;
     viewStartFrame_ = 0;
     viewFrameCount_ = buffer != nullptr ? buffer->frameCount() : 0;
+    peaksCache_.clear();
+    peaksCacheStart_ = 0;
+    peaksCacheCount_ = 0;
+    peaksCacheWidth_ = 0;
     update();
 }
 
@@ -71,13 +76,28 @@ void WaveformWidget::setViewRange(std::size_t startFrame, std::size_t frames)
     if (buffer_ == nullptr || buffer_->isEmpty()) {
         viewStartFrame_ = 0;
         viewFrameCount_ = 0;
+        peaksCache_.clear();
         update();
         return;
     }
     const std::size_t total = buffer_->frameCount();
-    viewFrameCount_ = frames == 0 ? total : std::min(frames, total);
-    viewStartFrame_ = viewFrameCount_ >= total ? 0 : std::min(startFrame, total - viewFrameCount_);
+    const std::size_t newCount = frames == 0 ? total : std::min(frames, total);
+    const std::size_t newStart = newCount >= total ? 0 : std::min(startFrame, total - newCount);
+    if (newStart == viewStartFrame_ && newCount == viewFrameCount_) {
+        return;
+    }
+    viewStartFrame_ = newStart;
+    viewFrameCount_ = newCount;
+    peaksCache_.clear();
     update();
+}
+
+void WaveformWidget::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (event->size().width() != event->oldSize().width()) {
+        peaksCache_.clear();
+    }
 }
 
 int WaveformWidget::envelopeY(float gain) const
@@ -131,6 +151,32 @@ void WaveformWidget::updateVolumeTooltip(const QPoint& position)
     setToolTip(tr("Niveau : %1 dB").arg(level));
 }
 
+const std::vector<yaee::AudioPeak>& WaveformWidget::ensurePeaksCache()
+{
+    const int w = std::max(1, width());
+    if (buffer_ == nullptr || buffer_->isEmpty() || w <= 0) {
+        peaksCache_.clear();
+        return peaksCache_;
+    }
+    const std::size_t total = buffer_->frameCount();
+    const std::size_t viewStart = std::min(viewStartFrame_, total);
+    const std::size_t viewCount = viewFrameCount_ == 0
+        ? total : std::min(viewFrameCount_, total - viewStart);
+    if (viewCount == 0) {
+        peaksCache_.clear();
+        return peaksCache_;
+    }
+    if (peaksCacheWidth_ == w && peaksCacheStart_ == viewStart && peaksCacheCount_ == viewCount
+        && peaksCache_.size() == static_cast<std::size_t>(w)) {
+        return peaksCache_;
+    }
+    peaksCache_ = yaee::computeAudioPeaks(*buffer_, static_cast<std::size_t>(w), viewStart, viewCount);
+    peaksCacheStart_ = viewStart;
+    peaksCacheCount_ = viewCount;
+    peaksCacheWidth_ = w;
+    return peaksCache_;
+}
+
 void WaveformWidget::paintEvent(QPaintEvent* event)
 {
     Q_UNUSED(event);
@@ -156,28 +202,20 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
                          palette().color(QPalette::Highlight));
     }
 
+    const auto& peaks = ensurePeaksCache();
     painter.setPen(palette().color(QPalette::Text));
     const auto toY = [this](float value) {
         const float clamped = std::clamp(value, -1.0F, 1.0F);
         return static_cast<int>((1.0F - (clamped + 1.0F) * 0.5F) * (height() - 1));
     };
 
-    for (int x = 0; x < width(); ++x) {
-        const double ratioStart = static_cast<double>(x) / width();
-        const double ratioEnd = static_cast<double>(x + 1) / width();
-        std::size_t start = viewStart + static_cast<std::size_t>(ratioStart * viewCount);
-        std::size_t end = viewStart + static_cast<std::size_t>(ratioEnd * viewCount);
-        start = std::min(start, totalFrames - 1);
-        end = std::max(start + 1, std::min(end, totalFrames));
-
+    const int w = std::max(1, width());
+    for (int x = 0; x < w; ++x) {
         float minimum = 1.0F;
         float maximum = -1.0F;
-        for (std::size_t frame = start; frame < end; ++frame) {
-            for (std::uint16_t channel = 0; channel < buffer_->channels(); ++channel) {
-                const float value = buffer_->sample(frame, channel);
-                minimum = std::min(minimum, value);
-                maximum = std::max(maximum, value);
-            }
+        if (x < static_cast<int>(peaks.size())) {
+            minimum = peaks[static_cast<std::size_t>(x)].minimum;
+            maximum = peaks[static_cast<std::size_t>(x)].maximum;
         }
         painter.drawLine(x, toY(maximum), x, toY(minimum));
     }
@@ -187,8 +225,12 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
         for (std::size_t index = 1; index < volumeEnvelope_.size(); ++index) {
             const yaee::VolumePoint& previous = volumeEnvelope_[index - 1];
             const yaee::VolumePoint& point = volumeEnvelope_[index];
-            painter.drawLine(xForFrame(previous.frame), envelopeY(previous.gain),
-                             xForFrame(point.frame), envelopeY(point.gain));
+            const int x1 = xForFrame(previous.frame);
+            const int x2 = xForFrame(point.frame);
+            if (x1 < 0 || x2 < 0) {
+                continue;
+            }
+            painter.drawLine(x1, envelopeY(previous.gain), x2, envelopeY(point.gain));
         }
         painter.setPen(QPen(QColor(255, 220, 120), 1));
         painter.setBrush(QColor(255, 200, 80));

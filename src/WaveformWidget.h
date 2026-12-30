@@ -35,6 +35,7 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     std::size_t frameAt(int x) const;
@@ -43,6 +44,7 @@ private:
     std::size_t volumePointAt(const QPoint& position) const;
     bool envelopeLineAt(const QPoint& position) const;
     void updateVolumeTooltip(const QPoint& position);
+    const std::vector<yaee::AudioPeak>& ensurePeaksCache();
 
     const yaee::AudioBuffer* buffer_ = nullptr;
     std::size_t selectionStart_ = 0;
@@ -58,4 +60,8 @@ private:
     QPoint dragOrigin_;
     std::size_t viewStartFrame_ = 0;
     std::size_t viewFrameCount_ = 0;
+    std::vector<yaee::AudioPeak> peaksCache_;
+    std::size_t peaksCacheStart_ = 0;
+    std::size_t peaksCacheCount_ = 0;
+    int peaksCacheWidth_ = 0;
 };

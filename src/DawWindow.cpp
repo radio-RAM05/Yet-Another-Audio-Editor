@@ -641,6 +641,8 @@ void DawWindow::toggleViewMode()
         if (playing_) {
             stopPlayback();
         }
+        viewStartFrame_ = 0;
+        timelineZoom_ = 1.0;
         if (currentFileIndex_ >= 0 && currentFileIndex_ < static_cast<int>(loadedFiles_.size())) {
             const auto& file = loadedFiles_[currentFileIndex_];
             loadingFile_ = true;
@@ -652,7 +654,6 @@ void DawWindow::toggleViewMode()
                 ruler_->setSampleRate(file.buffer.sampleRate());
                 ruler_->setPlayheadFrame(playheadFrame_);
             }
-            singleTrackView_->setViewRange(viewStartFrame_, currentViewDuration());
         } else {
             singleTrackView_->setBuffer(yaee::AudioBuffer());
             if (ruler_ != nullptr) {
@@ -665,6 +666,7 @@ void DawWindow::toggleViewMode()
         importAction_->setEnabled(importWatcher_ == nullptr);
         updateUndoActions();
         updateSaveActions();
+        updateTimelineView();
         statusBar()->showMessage(tr("Vue monopiste."));
         return;
     }
@@ -672,6 +674,8 @@ void DawWindow::toggleViewMode()
     if (!applySingleTrackView()) {
         return;
     }
+    viewStartFrame_ = 0;
+    timelineZoom_ = 1.0;
     viewStack_->setCurrentWidget(multiTrackView_);
     viewModeAction_->setChecked(false);
     viewModeAction_->setText(tr("Vue monopiste"));
