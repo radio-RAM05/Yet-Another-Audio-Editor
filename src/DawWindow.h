@@ -54,6 +54,7 @@ private:
     void removeTrack(std::uint64_t trackId);
     void openLegacyEditor();
     void openSettings();
+    void loadSettings();
     void initializeAudioDevices();
     void rebuildTracks();
     void refreshClipLanes();

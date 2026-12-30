@@ -37,6 +37,7 @@
 #include <QPushButton>
 #include <QRect>
 #include <QScrollArea>
+#include <QSettings>
 #include <QSlider>
 #include <QSpinBox>
 #include <QStatusBar>
@@ -245,6 +246,7 @@ DawWindow::DawWindow(QWidget* parent)
     session_.addAudioTrack(QStringLiteral("Piste 1").toStdString());
     session_.addAudioTrack(QStringLiteral("Piste 2").toStdString());
     rebuildTracks();
+    loadSettings();
     statusBar()->showMessage(tr("Importez un fichier audio pour créer un clip."));
 }
 
@@ -410,7 +412,43 @@ void DawWindow::openSettings()
     }
     inputDeviceIndex_ = dialog.inputDeviceIndex();
     outputDeviceIndex_ = dialog.outputDeviceIndex();
+
+    QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
+    settings.setValue(QStringLiteral("audio/inputDevice"), inputDeviceIndex_);
+    settings.setValue(QStringLiteral("audio/outputDevice"), outputDeviceIndex_);
+    for (const ShortcutBinding& binding : bindings) {
+        if (binding.action != nullptr) {
+            settings.setValue(QStringLiteral("shortcuts/") + binding.name,
+                              binding.action->shortcut().toString());
+        }
+    }
+    settings.sync();
     statusBar()->showMessage(tr("Réglages appliqués."));
+}
+
+void DawWindow::loadSettings()
+{
+    QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
+    inputDeviceIndex_ = settings.value(QStringLiteral("audio/inputDevice"), inputDeviceIndex_).toInt();
+    outputDeviceIndex_ = settings.value(QStringLiteral("audio/outputDevice"), outputDeviceIndex_).toInt();
+
+    const std::vector<std::pair<QString, QAction*>> actions = {
+        {tr("Importer audio"), importAction_},
+        {tr("Lecture / Pause"), playAction_},
+        {tr("Arrêt"), stopAction_},
+        {tr("Enregistrer"), recordAction_},
+        {tr("Réglages"), settingsAction_},
+        {tr("Quitter"), quitAction_},
+    };
+    for (const auto& entry : actions) {
+        if (entry.second == nullptr) {
+            continue;
+        }
+        const QString key = QStringLiteral("shortcuts/") + entry.first;
+        if (settings.contains(key)) {
+            entry.second->setShortcut(QKeySequence::fromString(settings.value(key).toString()));
+        }
+    }
 }
 
 void DawWindow::rebuildTracks()
