@@ -1,6 +1,10 @@
 #include "ClipLane.h"
 
+#include <QAction>
 #include <QColor>
+#include <QContextMenuEvent>
+#include <QKeyEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPaintEvent>
@@ -16,6 +20,7 @@ ClipLane::ClipLane(QWidget* parent)
 {
     setMinimumHeight(76);
     setMouseTracking(true);
+    setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     QPalette darkPalette;
     darkPalette.setColor(QPalette::Base, QColor(24, 24, 24));
@@ -31,6 +36,9 @@ void ClipLane::setTrack(const yaee::Track* track)
     selectedClipId_ = 0;
     dragging_ = false;
     dragMoved_ = false;
+    edgeDrag_ = EdgeDrag::None;
+    volumeDragging_ = false;
+    draggedClipId_ = 0;
     waveformCache_.clear();
     update();
 }
@@ -112,10 +120,36 @@ const std::vector<yaee::AudioPeak>& ClipLane::waveformPeaks(const yaee::AudioCli
     return cached.peaks;
 }
 
-void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start)
+QRect ClipLane::clipRectangle(const yaee::AudioClip& clip, std::size_t start) const
 {
     const int startX = xForFrame(start);
     const int endX = xForFrame(start + yaee::audioClipLength(clip));
+    return QRect(startX, 6, std::max(1, endX - startX), height() - 12);
+}
+
+int ClipLane::envelopeY(const QRect& clipRect, float gain) const
+{
+    const float clamped = std::clamp(gain, 0.0F, 1.0F);
+    return clipRect.bottom() - static_cast<int>(clamped * std::max(1, clipRect.height() - 1));
+}
+
+void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start)
+{
+    std::size_t displayStart = start;
+    std::size_t displayLength = yaee::audioClipLength(clip);
+    std::size_t sourceOffset = clip.sourceOffsetFrames;
+    if (edgeDrag_ != EdgeDrag::None && clip.id == draggedClipId_) {
+        displayStart = trimStartFrame_;
+        displayLength = trimLengthFrames_;
+        if (displayStart >= clip.startFrame) {
+            sourceOffset += displayStart - clip.startFrame;
+        } else {
+            sourceOffset -= clip.startFrame - displayStart;
+        }
+    }
+
+    const int startX = xForFrame(displayStart);
+    const int endX = xForFrame(displayStart + displayLength);
     const int clipWidth = std::max(1, endX - startX);
     QRect clipRect(startX, 6, clipWidth, height() - 12);
     const bool selected = clip.id == selectedClipId_;
@@ -125,7 +159,6 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
         const std::vector<yaee::AudioPeak>& peaks = waveformPeaks(clip);
         if (!peaks.empty()) {
             painter.setPen(QColor(230, 240, 255));
-            const std::size_t clipLength = yaee::audioClipLength(clip);
             const std::size_t fullFrameCount = clip.buffer.frameCount();
             for (int x = startX; x < startX + clipWidth && x < width(); ++x) {
                 if (x < 0) {
@@ -133,10 +166,10 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
                 }
                 const double startRatio = static_cast<double>(x - startX) / clipWidth;
                 const double endRatio = static_cast<double>(x + 1 - startX) / clipWidth;
-                const std::size_t sourceStart = clip.sourceOffsetFrames
-                    + static_cast<std::size_t>(startRatio * clipLength);
-                const std::size_t sourceEnd = clip.sourceOffsetFrames
-                    + static_cast<std::size_t>(std::ceil(endRatio * clipLength));
+                const std::size_t sourceStart = sourceOffset
+                    + static_cast<std::size_t>(startRatio * displayLength);
+                const std::size_t sourceEnd = sourceOffset
+                    + static_cast<std::size_t>(std::ceil(endRatio * displayLength));
                 const std::size_t boundedSourceStart = std::min(sourceStart, fullFrameCount - 1);
                 const std::size_t boundedSourceEnd = std::max(boundedSourceStart + 1,
                     std::min(sourceEnd, fullFrameCount));
@@ -152,8 +185,9 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
                     peak.minimum = std::min(peak.minimum, peaks[bucket].minimum);
                     peak.maximum = std::max(peak.maximum, peaks[bucket].maximum);
                 }
-                const float first = std::clamp(peak.minimum * clip.gain, -1.0F, 1.0F);
-                const float second = std::clamp(peak.maximum * clip.gain, -1.0F, 1.0F);
+                const float gain = yaee::volumeGainAt(clip.volumeEnvelope, boundedSourceStart, clip.gain);
+                const float first = std::clamp(peak.minimum * gain, -1.0F, 1.0F);
+                const float second = std::clamp(peak.maximum * gain, -1.0F, 1.0F);
                 const float minimum = std::min(first, second);
                 const float maximum = std::max(first, second);
 
@@ -165,6 +199,7 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
         }
     }
 
+    paintVolumeEnvelope(painter, clip, clipRect, sourceOffset, displayLength);
     painter.setPen(QColor(160, 200, 240));
     painter.drawRect(clipRect);
     if (clipRect.width() > 40) {
@@ -175,6 +210,73 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
     }
 }
 
+void ClipLane::paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& clip, const QRect& clipRect,
+                                   std::size_t sourceOffset, std::size_t length)
+{
+    if (length == 0 || clipRect.width() <= 0) {
+        return;
+    }
+    const std::size_t sourceEnd = sourceOffset + length;
+    std::vector<yaee::VolumePoint> points;
+    const auto gainAt = [&](std::size_t sourceFrame) {
+        if (volumeDragging_ && clip.id == draggedClipId_ && volumePointIndex_ < clip.volumeEnvelope.size()
+            && clip.volumeEnvelope[volumePointIndex_].frame == sourceFrame) {
+            return dragVolumeGain_;
+        }
+        return yaee::volumeGainAt(clip.volumeEnvelope, sourceFrame, clip.gain);
+    };
+
+    points.push_back(yaee::VolumePoint{0, gainAt(sourceOffset)});
+    for (std::size_t index = 0; index < clip.volumeEnvelope.size(); ++index) {
+        const yaee::VolumePoint& point = clip.volumeEnvelope[index];
+        if (point.frame <= sourceOffset || point.frame >= sourceEnd) {
+            continue;
+        }
+        float gain = point.gain;
+        if (volumeDragging_ && clip.id == draggedClipId_ && index == volumePointIndex_) {
+            gain = dragVolumeGain_;
+        }
+        points.push_back(yaee::VolumePoint{point.frame - sourceOffset, gain});
+    }
+    points.push_back(yaee::VolumePoint{length, gainAt(sourceEnd)});
+
+    const auto xForRelative = [&](std::size_t frame) {
+        const double ratio = static_cast<double>(frame) / length;
+        return clipRect.x() + static_cast<int>(std::lround(ratio * (clipRect.width() - 1)));
+    };
+    painter.setPen(QPen(QColor(255, 200, 80), 2));
+    for (std::size_t index = 1; index < points.size(); ++index) {
+        painter.drawLine(xForRelative(points[index - 1].frame), envelopeY(clipRect, points[index - 1].gain),
+                         xForRelative(points[index].frame), envelopeY(clipRect, points[index].gain));
+    }
+    painter.setPen(QPen(QColor(255, 220, 120), 1));
+    painter.setBrush(QColor(255, 200, 80));
+    for (const yaee::VolumePoint& point : points) {
+        const int x = xForRelative(point.frame);
+        const int y = envelopeY(clipRect, point.gain);
+        painter.drawRect(x - 3, y - 3, 6, 6);
+    }
+}
+
+std::size_t ClipLane::volumePointAt(const yaee::AudioClip& clip, const QPoint& position) const
+{
+    const std::size_t sourceOffset = clip.sourceOffsetFrames;
+    const std::size_t sourceEnd = sourceOffset + yaee::audioClipLength(clip);
+    const QRect clipRect = clipRectangle(clip, clip.startFrame);
+    for (std::size_t index = 0; index < clip.volumeEnvelope.size(); ++index) {
+        const yaee::VolumePoint& point = clip.volumeEnvelope[index];
+        if (point.frame < sourceOffset || point.frame > sourceEnd) {
+            continue;
+        }
+        const int x = xForFrame(clip.startFrame + point.frame - sourceOffset);
+        const int y = envelopeY(clipRect, point.gain);
+        if (std::abs(position.x() - x) <= 6 && std::abs(position.y() - y) <= 6) {
+            return index;
+        }
+    }
+    return std::numeric_limits<std::size_t>::max();
+}
+
 void ClipLane::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() != Qt::LeftButton || track_ == nullptr || track_->type != yaee::TrackType::Audio) {
@@ -182,28 +284,101 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    setFocus();
     const std::size_t frame = frameAt(event->pos().x());
     const std::uint64_t clipId = clipAt(frame);
     selectedClipId_ = clipId;
     dragging_ = false;
     dragMoved_ = false;
+    edgeDrag_ = EdgeDrag::None;
+    volumeDragging_ = false;
+    draggedClipId_ = 0;
     dragOrigin_ = event->pos();
+    emit clipSelected(track_->id, clipId);
+
     if (clipId != 0) {
         const yaee::AudioClip* clip = findClip(clipId);
+        const std::size_t pointIndex = volumePointAt(*clip, event->pos());
+        if (pointIndex != std::numeric_limits<std::size_t>::max()) {
+            volumeDragging_ = true;
+            volumePointIndex_ = pointIndex;
+            dragVolumeGain_ = clip->volumeEnvelope[pointIndex].gain;
+            draggedClipId_ = clipId;
+            update();
+            event->accept();
+            return;
+        }
+
+        const int startX = xForFrame(clip->startFrame);
+        const int endX = xForFrame(clip->startFrame + yaee::audioClipLength(*clip));
+        if (std::abs(event->pos().x() - startX) <= 6 || std::abs(event->pos().x() - endX) <= 6) {
+            edgeDrag_ = std::abs(event->pos().x() - startX) <= 6 ? EdgeDrag::Left : EdgeDrag::Right;
+            trimStartFrame_ = clip->startFrame;
+            trimLengthFrames_ = yaee::audioClipLength(*clip);
+            draggedClipId_ = clipId;
+            update();
+            event->accept();
+            return;
+        }
+
         dragOffsetFrames_ = frame > clip->startFrame ? frame - clip->startFrame : 0;
         dragStartFrame_ = clip->startFrame;
         draggedClipId_ = clipId;
         dragging_ = true;
     }
-    emit clipSelected(track_->id, clipId);
     update();
     event->accept();
 }
 
 void ClipLane::mouseMoveEvent(QMouseEvent* event)
 {
-    if (dragging_) {
+    if (dragging_ || edgeDrag_ != EdgeDrag::None || volumeDragging_) {
         dragMoved_ = dragMoved_ || event->pos() != dragOrigin_;
+    }
+
+    if (volumeDragging_) {
+        const yaee::AudioClip* clip = findClip(draggedClipId_);
+        if (clip != nullptr) {
+            const QRect clipRect = clipRectangle(*clip, clip->startFrame);
+            const float gain = static_cast<float>(clipRect.bottom() - event->pos().y())
+                / std::max(1, clipRect.height() - 1);
+            dragVolumeGain_ = std::clamp(gain, 0.0F, 1.0F);
+            update();
+            event->accept();
+            return;
+        }
+    }
+
+    if (edgeDrag_ != EdgeDrag::None) {
+        const yaee::AudioClip* clip = findClip(draggedClipId_);
+        if (clip != nullptr) {
+            const std::size_t frame = frameAt(event->pos().x());
+            const std::size_t originalStart = clip->startFrame;
+            const std::size_t originalLength = yaee::audioClipLength(*clip);
+            const std::size_t originalEnd = originalStart + originalLength;
+            if (edgeDrag_ == EdgeDrag::Left) {
+                const std::size_t minimumStart = clip->sourceOffsetFrames < originalStart
+                    ? originalStart - clip->sourceOffsetFrames
+                    : 0;
+                const std::size_t maximumStart = originalEnd == 0 ? 0 : originalEnd - 1;
+                const std::size_t newStart = std::max(minimumStart, std::min(frame, maximumStart));
+                trimStartFrame_ = newStart;
+                trimLengthFrames_ = originalEnd - newStart;
+            } else {
+                const std::size_t maximumLength = clip->sourceOffsetFrames <= clip->buffer.frameCount()
+                    ? clip->buffer.frameCount() - clip->sourceOffsetFrames
+                    : 1;
+                const std::size_t desiredLength = frame > originalStart ? frame - originalStart : 1;
+                trimStartFrame_ = originalStart;
+                trimLengthFrames_ = std::max<std::size_t>(1, std::min(desiredLength, maximumLength));
+            }
+            update();
+            event->accept();
+            return;
+        }
+    }
+
+    if (dragging_) {
         const std::size_t frame = frameAt(event->pos().x());
         dragStartFrame_ = frame > dragOffsetFrames_ ? frame - dragOffsetFrames_ : 0;
         update();
@@ -215,7 +390,42 @@ void ClipLane::mouseMoveEvent(QMouseEvent* event)
 
 void ClipLane::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (dragging_ && event->button() == Qt::LeftButton) {
+    if (event->button() != Qt::LeftButton) {
+        QWidget::mouseReleaseEvent(event);
+        return;
+    }
+
+    if (volumeDragging_) {
+        const bool shouldMove = dragMoved_;
+        const yaee::AudioClip* clip = findClip(draggedClipId_);
+        const std::size_t pointIndex = volumePointIndex_;
+        const float gain = dragVolumeGain_;
+        volumeDragging_ = false;
+        dragMoved_ = false;
+        if (clip != nullptr && shouldMove) {
+            emit clipVolumePointChanged(track_->id, draggedClipId_, pointIndex, gain);
+        }
+        update();
+        event->accept();
+        return;
+    }
+
+    if (edgeDrag_ != EdgeDrag::None) {
+        const bool shouldMove = dragMoved_;
+        const yaee::AudioClip* clip = findClip(draggedClipId_);
+        const std::size_t startFrame = trimStartFrame_;
+        const std::size_t lengthFrames = trimLengthFrames_;
+        edgeDrag_ = EdgeDrag::None;
+        dragMoved_ = false;
+        if (clip != nullptr && shouldMove) {
+            emit clipTrimmed(track_->id, draggedClipId_, startFrame, lengthFrames);
+        }
+        update();
+        event->accept();
+        return;
+    }
+
+    if (dragging_) {
         const bool shouldMove = dragMoved_;
         dragging_ = false;
         dragMoved_ = false;
@@ -228,6 +438,71 @@ void ClipLane::mouseReleaseEvent(QMouseEvent* event)
         return;
     }
     QWidget::mouseReleaseEvent(event);
+}
+
+void ClipLane::mouseDoubleClickEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && track_ != nullptr && track_->type == yaee::TrackType::Audio) {
+        const std::size_t frame = frameAt(event->pos().x());
+        const std::uint64_t clipId = clipAt(frame);
+        if (clipId != 0) {
+            const yaee::AudioClip* clip = findClip(clipId);
+            const QRect clipRect = clipRectangle(*clip, clip->startFrame);
+            const float gain = static_cast<float>(clipRect.bottom() - event->pos().y())
+                / std::max(1, clipRect.height() - 1);
+            const std::size_t sourceFrame = clip->sourceOffsetFrames + (frame - clip->startFrame);
+            selectedClipId_ = clipId;
+            emit clipSelected(track_->id, clipId);
+            emit clipVolumePointAdded(track_->id, clipId, sourceFrame, std::clamp(gain, 0.0F, 1.0F));
+            update();
+            event->accept();
+            return;
+        }
+    }
+    QWidget::mouseDoubleClickEvent(event);
+}
+
+void ClipLane::contextMenuEvent(QContextMenuEvent* event)
+{
+    if (track_ != nullptr && track_->type == yaee::TrackType::Audio) {
+        const std::size_t frame = frameAt(event->pos().x());
+        const std::uint64_t clipId = clipAt(frame);
+        if (clipId != 0) {
+            selectedClipId_ = clipId;
+            emit clipSelected(track_->id, clipId);
+            QMenu menu(this);
+            QAction* splitAction = menu.addAction(tr("Diviser le clip ici"));
+            QAction* deleteAction = menu.addAction(tr("Supprimer le clip"));
+            QAction* chosen = menu.exec(event->globalPos());
+            if (chosen == splitAction) {
+                emit clipSplitRequested(track_->id, clipId, frame);
+            } else if (chosen == deleteAction) {
+                emit clipDeleteRequested(track_->id, clipId);
+            }
+            event->accept();
+            return;
+        }
+    }
+    QWidget::contextMenuEvent(event);
+}
+
+void ClipLane::keyPressEvent(QKeyEvent* event)
+{
+    if (event->key() == Qt::Key_Delete && selectedClipId_ != 0) {
+        emit clipDeleteRequested(track_->id, selectedClipId_);
+        event->accept();
+        return;
+    }
+    if (event->key() == Qt::Key_S && selectedClipId_ != 0) {
+        const yaee::AudioClip* clip = findClip(selectedClipId_);
+        if (clip != nullptr && playheadFrame_ > clip->startFrame
+            && playheadFrame_ - clip->startFrame < yaee::audioClipLength(*clip)) {
+            emit clipSplitRequested(track_->id, selectedClipId_, playheadFrame_);
+            event->accept();
+            return;
+        }
+    }
+    QWidget::keyPressEvent(event);
 }
 
 std::size_t ClipLane::frameAt(int x) const

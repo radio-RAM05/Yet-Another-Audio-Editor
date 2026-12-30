@@ -56,6 +56,7 @@ private:
     void openLegacyEditor();
     void populateAudioDevices();
     void rebuildTracks();
+    void refreshClipLanes();
     void togglePlay();
     void toggleRecording();
     void stopPlayback();

@@ -4,6 +4,7 @@
 
 #include <QtGlobal>
 #include <QPoint>
+#include <QRect>
 #include <QWidget>
 
 #include <cstddef>
@@ -12,6 +13,8 @@
 #include <vector>
 
 class QPainter;
+class QContextMenuEvent;
+class QKeyEvent;
 
 class ClipLane : public QWidget
 {
@@ -29,18 +32,38 @@ public:
 signals:
     void clipSelected(quint64 trackId, quint64 clipId);
     void clipMoved(quint64 trackId, quint64 clipId, quint64 startFrame);
+    void clipSplitRequested(quint64 trackId, quint64 clipId, quint64 frame);
+    void clipDeleteRequested(quint64 trackId, quint64 clipId);
+    void clipTrimmed(quint64 trackId, quint64 clipId, quint64 startFrame, quint64 lengthFrames);
+    void clipVolumePointAdded(quint64 trackId, quint64 clipId, quint64 sourceFrame, float gain);
+    void clipVolumePointChanged(quint64 trackId, quint64 clipId, quint64 pointIndex, float gain);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void contextMenuEvent(QContextMenuEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
 
 private:
+    enum class EdgeDrag
+    {
+        None,
+        Left,
+        Right
+    };
+
     std::size_t frameAt(int x) const;
     int xForFrame(std::size_t frame) const;
+    QRect clipRectangle(const yaee::AudioClip& clip, std::size_t start) const;
+    int envelopeY(const QRect& clipRect, float gain) const;
     const std::vector<yaee::AudioPeak>& waveformPeaks(const yaee::AudioClip& clip);
     void paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start);
+    void paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& clip, const QRect& clipRect,
+                             std::size_t sourceOffset, std::size_t length);
+    std::size_t volumePointAt(const yaee::AudioClip& clip, const QPoint& position) const;
     std::uint64_t clipAt(std::size_t frame) const;
     const yaee::AudioClip* findClip(std::uint64_t clipId) const;
 
@@ -55,6 +78,12 @@ private:
     QPoint dragOrigin_;
     bool dragging_ = false;
     bool dragMoved_ = false;
+    EdgeDrag edgeDrag_ = EdgeDrag::None;
+    std::size_t trimStartFrame_ = 0;
+    std::size_t trimLengthFrames_ = 0;
+    bool volumeDragging_ = false;
+    std::size_t volumePointIndex_ = 0;
+    float dragVolumeGain_ = 1.0F;
 
     struct CachedWaveform
     {

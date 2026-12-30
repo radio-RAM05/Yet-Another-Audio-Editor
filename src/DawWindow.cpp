@@ -541,8 +541,76 @@ void DawWindow::rebuildTracks()
                 ? tr("Clip déplacé.")
                 : tr("Clip déplacé vers une autre piste."));
         });
+        connect(lane, &ClipLane::clipSplitRequested, this, [this](quint64 trackId, quint64 clipId, quint64 frame) {
+            if (!session_.splitClip(trackId, clipId, static_cast<std::size_t>(frame))) {
+                statusBar()->showMessage(tr("Impossible de diviser ce clip à cet endroit."));
+                return;
+            }
+            selectedTrackId_ = trackId;
+            selectedClipId_ = clipId;
+            refreshClipLanes();
+            statusBar()->showMessage(tr("Clip divisé."));
+        });
+        connect(lane, &ClipLane::clipDeleteRequested, this, [this](quint64 trackId, quint64 clipId) {
+            if (!session_.removeClip(trackId, clipId)) {
+                return;
+            }
+            if (selectedClipId_ == clipId) {
+                selectedClipId_ = 0;
+            }
+            refreshClipLanes();
+            statusBar()->showMessage(tr("Clip supprimé."));
+        });
+        connect(lane, &ClipLane::clipTrimmed, this, [this](quint64 trackId, quint64 clipId,
+                                                           quint64 startFrame, quint64 lengthFrames) {
+            if (!session_.trimClip(trackId, clipId, static_cast<std::size_t>(startFrame),
+                                   static_cast<std::size_t>(lengthFrames))) {
+                statusBar()->showMessage(tr("Impossible de rogner ce clip."));
+                refreshClipLanes();
+                return;
+            }
+            selectedTrackId_ = trackId;
+            selectedClipId_ = clipId;
+            refreshClipLanes();
+            statusBar()->showMessage(tr("Bords du clip ajustés."));
+        });
+        connect(lane, &ClipLane::clipVolumePointAdded, this, [this](quint64 trackId, quint64 clipId,
+                                                                    quint64 sourceFrame, float gain) {
+            if (!session_.addClipVolumePoint(trackId, clipId, static_cast<std::size_t>(sourceFrame), gain)) {
+                statusBar()->showMessage(tr("Impossible d’ajouter ce point d’enveloppe."));
+                return;
+            }
+            selectedTrackId_ = trackId;
+            selectedClipId_ = clipId;
+            refreshClipLanes();
+            statusBar()->showMessage(tr("Point d’enveloppe ajouté. Double-clic pour en ajouter un autre."));
+        });
+        connect(lane, &ClipLane::clipVolumePointChanged, this, [this](quint64 trackId, quint64 clipId,
+                                                                      quint64 pointIndex, float gain) {
+            if (!session_.setClipVolumePointGain(trackId, clipId, static_cast<std::size_t>(pointIndex), gain)) {
+                statusBar()->showMessage(tr("Impossible de modifier ce point d’enveloppe."));
+                refreshClipLanes();
+                return;
+            }
+            refreshClipLanes();
+            statusBar()->showMessage(tr("Enveloppe de volume modifiée."));
+        });
     }
     tracksLayout_->addStretch();
+}
+
+void DawWindow::refreshClipLanes()
+{
+    const std::size_t duration = durationFrames();
+    ruler_->setDurationFrames(duration);
+    const std::vector<yaee::Track>& tracks = session_.tracks();
+    for (std::size_t index = 0; index < lanes_.size() && index < tracks.size(); ++index) {
+        lanes_[index]->setTrack(&tracks[index]);
+        lanes_[index]->setDurationFrames(duration);
+        lanes_[index]->setFramesPerTick(framesPerTick());
+        lanes_[index]->setPlayheadFrame(playheadFrame_);
+        lanes_[index]->setSelectedClipId(tracks[index].id == selectedTrackId_ ? selectedClipId_ : 0);
+    }
 }
 
 std::uint64_t DawWindow::trackIdAtGlobalPosition(const QPoint& position) const
