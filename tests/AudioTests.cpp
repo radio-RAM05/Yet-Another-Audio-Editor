@@ -70,6 +70,12 @@ void testAudioPeaks()
     expectNear(peaks[0].maximum, 0.1F);
     expectNear(peaks[1].minimum, -0.4F);
     expectNear(peaks[1].maximum, 0.8F);
+    const std::vector<yaee::AudioPeak> segment = yaee::computeAudioPeaks(buffer, 2, 1, 2);
+    expect(segment.size() == 2, "Unexpected segment peak count.");
+    expectNear(segment[0].minimum, -0.2F);
+    expectNear(segment[0].maximum, -0.2F);
+    expectNear(segment[1].minimum, 0.8F);
+    expectNear(segment[1].maximum, 0.8F);
     expect(yaee::computeAudioPeaks(buffer, 0).empty(), "Zero buckets must produce no peaks.");
 }
 

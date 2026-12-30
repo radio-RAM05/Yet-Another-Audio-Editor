@@ -61,7 +61,9 @@ private:
     int xForFrame(std::size_t frame) const;
     QRect clipRectangle(const yaee::AudioClip& clip, std::size_t start) const;
     int envelopeY(const QRect& clipRect, float gain) const;
-    const std::vector<yaee::AudioPeak>& waveformPeaks(const yaee::AudioClip& clip);
+    const std::vector<yaee::AudioPeak>& waveformPeaks(const yaee::AudioClip& clip,
+                                                       std::size_t sourceStart, std::size_t sourceLength,
+                                                       std::size_t& peakSourceStart, std::size_t& peakSourceLength);
     void paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start);
     void paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& clip, const QRect& clipRect,
                              std::size_t displayStart, std::size_t sourceOffset, std::size_t length);
@@ -93,6 +95,9 @@ private:
         const float* samples = nullptr;
         std::size_t frameCount = 0;
         std::uint16_t channels = 0;
+        std::size_t sourceStart = 0;
+        std::size_t sourceLength = 0;
+        std::size_t bucketCount = 0;
         std::vector<yaee::AudioPeak> peaks;
     };
     std::unordered_map<std::uint64_t, CachedWaveform> waveformCache_;

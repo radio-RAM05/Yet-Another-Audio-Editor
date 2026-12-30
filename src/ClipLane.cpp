@@ -115,20 +115,42 @@ void ClipLane::paintEvent(QPaintEvent* event)
     painter.drawLine(playheadX, 0, playheadX, height());
 }
 
-const std::vector<yaee::AudioPeak>& ClipLane::waveformPeaks(const yaee::AudioClip& clip)
+const std::vector<yaee::AudioPeak>& ClipLane::waveformPeaks(const yaee::AudioClip& clip,
+                                                             std::size_t sourceStart, std::size_t sourceLength,
+                                                             std::size_t& peakSourceStart,
+                                                             std::size_t& peakSourceLength)
 {
-    if (!clip.waveform.empty()) {
+    static const std::vector<yaee::AudioPeak> empty;
+    if (sourceLength == 0 || clip.buffer.isEmpty()) {
+        peakSourceStart = sourceStart;
+        peakSourceLength = sourceLength;
+        return empty;
+    }
+
+    const std::size_t fullFrameCount = clip.buffer.frameCount();
+    const std::size_t widthBuckets = static_cast<std::size_t>(std::max(1, width())) * 2U;
+    const std::size_t bucketCount = std::min(sourceLength,
+        std::min<std::size_t>(16384, std::max<std::size_t>(64, widthBuckets)));
+    if (!clip.waveform.empty() && bucketCount <= clip.waveform.size()) {
+        peakSourceStart = 0;
+        peakSourceLength = fullFrameCount;
         return clip.waveform;
     }
 
+    peakSourceStart = sourceStart;
+    peakSourceLength = sourceLength;
     const float* samples = clip.buffer.samples().data();
     CachedWaveform& cached = waveformCache_[clip.id];
-    if (cached.samples != samples || cached.frameCount != clip.buffer.frameCount()
-        || cached.channels != clip.buffer.channels()) {
+    if (cached.samples != samples || cached.frameCount != fullFrameCount
+        || cached.channels != clip.buffer.channels() || cached.sourceStart != sourceStart
+        || cached.sourceLength != sourceLength || cached.bucketCount != bucketCount) {
         cached.samples = samples;
-        cached.frameCount = clip.buffer.frameCount();
+        cached.frameCount = fullFrameCount;
         cached.channels = clip.buffer.channels();
-        cached.peaks = yaee::computeAudioPeaks(clip.buffer);
+        cached.sourceStart = sourceStart;
+        cached.sourceLength = sourceLength;
+        cached.bucketCount = bucketCount;
+        cached.peaks = yaee::computeAudioPeaks(clip.buffer, bucketCount, sourceStart, sourceLength);
     }
     return cached.peaks;
 }
@@ -169,50 +191,67 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
     painter.fillRect(clipRect, selected ? QColor(0, 120, 215) : QColor(70, 130, 180));
 
     if (!clip.buffer.isEmpty() && clipRect.height() > 1) {
-        const std::vector<yaee::AudioPeak>& peaks = waveformPeaks(clip);
-        if (!peaks.empty()) {
-            painter.setPen(QColor(230, 240, 255));
-            const std::size_t fullFrameCount = clip.buffer.frameCount();
-            const std::size_t displayEnd = displayStart + displayLength;
-            const int firstX = std::max(0, startX);
-            const int lastX = std::min(width(), startX + clipWidth);
-            for (int x = firstX; x < lastX; ++x) {
-                const std::size_t frameStart = frameAt(x);
-                const std::size_t frameEnd = frameAt(x + 1);
-                if (frameEnd <= displayStart || frameStart >= displayEnd) {
-                    continue;
-                }
-                const std::size_t relativeStart = std::min(displayLength,
-                    frameStart > displayStart ? frameStart - displayStart : 0);
-                const std::size_t relativeEnd = std::min(displayLength,
-                    frameEnd > displayStart ? frameEnd - displayStart : 0);
-                const std::size_t sourceStart = sourceOffset + relativeStart;
-                const std::size_t sourceEnd = sourceOffset + relativeEnd;
-                const std::size_t boundedSourceStart = std::min(sourceStart, fullFrameCount - 1);
-                const std::size_t boundedSourceEnd = std::max(boundedSourceStart + 1,
-                    std::min(sourceEnd, fullFrameCount));
-                std::size_t bucketStart = static_cast<std::size_t>(
-                    static_cast<double>(boundedSourceStart) / fullFrameCount * peaks.size());
-                std::size_t bucketEnd = static_cast<std::size_t>(std::ceil(
-                    static_cast<double>(boundedSourceEnd) / fullFrameCount * peaks.size()));
-                bucketStart = std::min(bucketStart, peaks.size() - 1);
-                bucketEnd = std::max(bucketStart + 1, std::min(bucketEnd, peaks.size()));
+        const std::size_t viewEnd = viewStartFrame_ + durationFrames_;
+        const std::size_t displayEnd = displayStart + displayLength;
+        const std::size_t visibleStart = std::max(displayStart, viewStartFrame_);
+        const std::size_t visibleEnd = std::min(displayEnd, viewEnd);
+        if (visibleStart < visibleEnd) {
+            const std::size_t requestedSourceStart = sourceOffset + (visibleStart - displayStart);
+            const std::size_t requestedSourceLength = visibleEnd - visibleStart;
+            std::size_t peakSourceStart = 0;
+            std::size_t peakSourceLength = 0;
+            const std::vector<yaee::AudioPeak>& peaks = waveformPeaks(
+                clip, requestedSourceStart, requestedSourceLength, peakSourceStart, peakSourceLength);
+            if (!peaks.empty() && peakSourceLength > 0) {
+                painter.setPen(QColor(230, 240, 255));
+                const std::size_t fullFrameCount = clip.buffer.frameCount();
+                const int firstX = std::max(0, startX);
+                const int lastX = std::min(width(), startX + clipWidth);
+                for (int x = firstX; x < lastX; ++x) {
+                    const std::size_t frameStart = frameAt(x);
+                    const std::size_t frameEnd = frameAt(x + 1);
+                    if (frameEnd <= displayStart || frameStart >= displayEnd) {
+                        continue;
+                    }
+                    const std::size_t relativeStart = std::min(displayLength,
+                        frameStart > displayStart ? frameStart - displayStart : 0);
+                    const std::size_t relativeEnd = std::min(displayLength,
+                        frameEnd > displayStart ? frameEnd - displayStart : 0);
+                    const std::size_t sourceStart = sourceOffset + relativeStart;
+                    const std::size_t sourceEnd = sourceOffset + relativeEnd;
+                    const std::size_t boundedSourceStart = std::min(sourceStart, fullFrameCount - 1);
+                    const std::size_t boundedSourceEnd = std::max(boundedSourceStart + 1,
+                        std::min(sourceEnd, fullFrameCount));
+                    const std::size_t peakStart = boundedSourceStart >= peakSourceStart
+                        ? boundedSourceStart - peakSourceStart
+                        : 0;
+                    const std::size_t peakEnd = boundedSourceEnd > peakSourceStart
+                        ? boundedSourceEnd - peakSourceStart
+                        : 0;
+                    std::size_t bucketStart = static_cast<std::size_t>(
+                        static_cast<double>(peakStart) / peakSourceLength * peaks.size());
+                    std::size_t bucketEnd = static_cast<std::size_t>(std::ceil(
+                        static_cast<double>(peakEnd) / peakSourceLength * peaks.size()));
+                    bucketStart = std::min(bucketStart, peaks.size() - 1);
+                    bucketEnd = std::max(bucketStart + 1, std::min(bucketEnd, peaks.size()));
 
-                yaee::AudioPeak peak{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
-                for (std::size_t bucket = bucketStart; bucket < bucketEnd; ++bucket) {
-                    peak.minimum = std::min(peak.minimum, peaks[bucket].minimum);
-                    peak.maximum = std::max(peak.maximum, peaks[bucket].maximum);
-                }
-                const float gain = yaee::volumeGainAt(clip.volumeEnvelope, boundedSourceStart, clip.gain);
-                const float first = std::clamp(peak.minimum * gain, -1.0F, 1.0F);
-                const float second = std::clamp(peak.maximum * gain, -1.0F, 1.0F);
-                const float minimum = std::min(first, second);
-                const float maximum = std::max(first, second);
+                    yaee::AudioPeak peak{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
+                    for (std::size_t bucket = bucketStart; bucket < bucketEnd; ++bucket) {
+                        peak.minimum = std::min(peak.minimum, peaks[bucket].minimum);
+                        peak.maximum = std::max(peak.maximum, peaks[bucket].maximum);
+                    }
+                    const float gain = yaee::volumeGainAt(clip.volumeEnvelope, boundedSourceStart, clip.gain);
+                    const float first = std::clamp(peak.minimum * gain, -1.0F, 1.0F);
+                    const float second = std::clamp(peak.maximum * gain, -1.0F, 1.0F);
+                    const float minimum = std::min(first, second);
+                    const float maximum = std::max(first, second);
 
-                const auto toY = [&clipRect](float value) {
-                    return clipRect.y() + static_cast<int>((1.0F - (value + 1.0F) * 0.5F) * (clipRect.height() - 1));
-                };
-                painter.drawLine(x, toY(maximum), x, toY(minimum));
+                    const auto toY = [&clipRect](float value) {
+                        return clipRect.y() + static_cast<int>((1.0F - (value + 1.0F) * 0.5F)
+                            * (clipRect.height() - 1));
+                    };
+                    painter.drawLine(x, toY(maximum), x, toY(minimum));
+                }
             }
         }
     }

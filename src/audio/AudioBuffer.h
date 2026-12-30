@@ -44,6 +44,8 @@ private:
 };
 
 std::vector<AudioPeak> computeAudioPeaks(const AudioBuffer& buffer, std::size_t bucketCount = 2048);
+std::vector<AudioPeak> computeAudioPeaks(const AudioBuffer& buffer, std::size_t bucketCount,
+                                         std::size_t startFrame, std::size_t frameCount);
 std::vector<VolumePoint> makeVolumeEnvelope(std::size_t frameCount, float gain = 1.0F);
 float volumeGainAt(const std::vector<VolumePoint>& envelope, std::size_t frame, float defaultGain);
 

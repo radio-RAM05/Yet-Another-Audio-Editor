@@ -37,21 +37,35 @@ AudioBuffer AudioBuffer::silent(std::uint32_t sampleRate, std::uint16_t channels
 
 std::vector<AudioPeak> computeAudioPeaks(const AudioBuffer& buffer, std::size_t bucketCount)
 {
-    if (buffer.isEmpty() || bucketCount == 0) {
+    if (buffer.isEmpty()) {
         return {};
     }
+    return computeAudioPeaks(buffer, bucketCount, 0, buffer.frameCount());
+}
+
+std::vector<AudioPeak> computeAudioPeaks(const AudioBuffer& buffer, std::size_t bucketCount,
+                                         std::size_t startFrame, std::size_t frameCount)
+{
+    if (buffer.isEmpty() || bucketCount == 0 || frameCount == 0) {
+        return {};
+    }
+    startFrame = std::min(startFrame, buffer.frameCount());
+    frameCount = std::min(frameCount, buffer.frameCount() - startFrame);
+    if (frameCount == 0) {
+        return {};
+    }
+    const std::size_t segmentEnd = startFrame + frameCount;
 
     std::vector<AudioPeak> peaks(bucketCount);
-    const std::size_t frameCount = buffer.frameCount();
     const std::uint16_t channels = buffer.channels();
     const std::vector<float>& samples = buffer.samples();
     for (std::size_t bucket = 0; bucket < bucketCount; ++bucket) {
         const double startRatio = static_cast<double>(bucket) / bucketCount;
         const double endRatio = static_cast<double>(bucket + 1) / bucketCount;
-        std::size_t sourceStart = static_cast<std::size_t>(startRatio * frameCount);
-        std::size_t sourceEnd = static_cast<std::size_t>(std::ceil(endRatio * frameCount));
-        sourceStart = std::min(sourceStart, frameCount - 1);
-        sourceEnd = std::max(sourceStart + 1, std::min(sourceEnd, frameCount));
+        std::size_t sourceStart = startFrame + static_cast<std::size_t>(startRatio * frameCount);
+        std::size_t sourceEnd = startFrame + static_cast<std::size_t>(std::ceil(endRatio * frameCount));
+        sourceStart = std::min(sourceStart, segmentEnd - 1);
+        sourceEnd = std::max(sourceStart + 1, std::min(sourceEnd, segmentEnd));
 
         AudioPeak peak{std::numeric_limits<float>::max(), std::numeric_limits<float>::lowest()};
         for (std::size_t frame = sourceStart; frame < sourceEnd; ++frame) {
