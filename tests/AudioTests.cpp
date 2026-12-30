@@ -1,5 +1,6 @@
 #include "audio/AudioBuffer.h"
 #include "audio/EditorEngine.h"
+#include "audio/Limiter.h"
 #include "audio/WavFile.h"
 
 #include <cmath>
@@ -87,6 +88,22 @@ void testVolumeEnvelope()
     expectNear(yaee::volumeGainAt(envelope, 2, 1.0F), 0.0F);
     expectNear(yaee::volumeGainAt(envelope, 3, 1.0F), 0.5F);
     expectNear(yaee::volumeGainAt(envelope, 4, 1.0F), 1.0F);
+}
+
+void testLimiter()
+{
+    const AudioBuffer input(48000, 2, {0.25F, 0.25F, 2.0F, -2.0F, 0.5F, -0.5F});
+    yaee::LimiterSettings settings;
+    settings.thresholdDb = -6.0F;
+    settings.ratio = 20.0F;
+    settings.attackMs = 0.1F;
+    yaee::Limiter limiter(settings);
+    const AudioBuffer output = limiter.process(input);
+    expect(output.frameCount() == input.frameCount(), "The limiter must preserve the frame count.");
+    expect(output.channels() == input.channels(), "The limiter must preserve the channel count.");
+    expect(std::abs(output.sample(1, 0)) <= 1.0F, "The limiter must prevent clipping.");
+    expect(std::abs(output.sample(1, 0)) < std::abs(input.sample(1, 0)),
+           "The limiter must attenuate signals above the threshold.");
 }
 
 void testWavRoundTrip()
@@ -255,6 +272,7 @@ int main()
         {"AudioBuffer", testAudioBuffer},
         {"AudioPeaks", testAudioPeaks},
         {"VolumeEnvelope", testVolumeEnvelope},
+        {"Limiter", testLimiter},
         {"WavRoundTrip", testWavRoundTrip},
         {"CutCopyPasteUndoRedo", testCutCopyPasteUndoRedo},
         {"PasteReplacesSelection", testPasteReplacesSelection},

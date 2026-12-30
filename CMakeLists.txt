@@ -19,6 +19,8 @@ add_library(yaee_core
     src/audio/PlaybackEngine.h
     src/audio/EditorEngine.cpp
     src/audio/EditorEngine.h
+    src/audio/Limiter.cpp
+    src/audio/Limiter.h
     src/audio/Mp3File.h
     src/audio/WavFile.cpp
     src/audio/WavFile.h
