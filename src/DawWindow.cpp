@@ -383,7 +383,7 @@ DawWindow::DawWindow(QWidget* parent)
     session_.clearHistory();
     rebuildTracks();
     loadSettings();
-    singleTrackView_->setLimiter(limiterSettings_, limiterEnabled_);
+    singleTrackView_->setLimiter(monopisteLimiterSettings_, monopisteLimiterEnabled_);
     singleTrackView_->setCompressor(compressorSettings_, compressorEnabled_);
     singleTrackView_->setGraphicEq(graphicEq_, equalizerEnabled_);
     updateMonopisteVst();
@@ -726,40 +726,38 @@ void DawWindow::openLimiter()
     }
     limiterSettings_ = dialog.settings();
     limiterEnabled_ = dialog.enabled();
-    if (singleTrackView_ != nullptr) {
-        singleTrackView_->setLimiter(limiterSettings_, limiterEnabled_);
-    }
     statusBar()->showMessage(tr("Réglages du limiter appliqués."));
 }
 
-void DawWindow::applyLimiterPreset(float thresholdDb, float makeupGainDb)
+void DawWindow::applyLimiterPreset(float limitDb, float boostDb)
 {
-    limiterSettings_.thresholdDb = thresholdDb;
-    limiterSettings_.makeupGainDb = makeupGainDb;
-    limiterEnabled_ = true;
+    monopisteLimiterSettings_.limitDb = limitDb;
+    monopisteLimiterSettings_.boostDb = boostDb;
+    monopisteLimiterSettings_.releaseMs = 100.0F;
+    monopisteLimiterEnabled_ = true;
     if (singleTrackView_ != nullptr) {
-        singleTrackView_->setLimiter(limiterSettings_, true);
+        singleTrackView_->setLimiter(monopisteLimiterSettings_, true);
     }
     QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
-    settings.setValue(QStringLiteral("limiter/enabled"), true);
-    settings.setValue(QStringLiteral("limiter/current/thresholdDb"), thresholdDb);
-    settings.setValue(QStringLiteral("limiter/current/makeupGainDb"), makeupGainDb);
+    settings.setValue(QStringLiteral("monopiste/limiter/enabled"), true);
+    settings.setValue(QStringLiteral("monopiste/limiter/limitDb"), limitDb);
+    settings.setValue(QStringLiteral("monopiste/limiter/boostDb"), boostDb);
     settings.sync();
-    statusBar()->showMessage(tr("Limiter activé : seuil %1 dB, gain %2 dB")
-                                 .arg(thresholdDb, 0, 'f', 1)
-                                 .arg(makeupGainDb, 0, 'f', 1));
+    statusBar()->showMessage(tr("Hard limiter activé : limite %1 dB, boost %2 dB")
+                                 .arg(limitDb, 0, 'f', 1)
+                                 .arg(boostDb, 0, 'f', 1));
 }
 
 void DawWindow::disableLimiter()
 {
-    limiterEnabled_ = false;
+    monopisteLimiterEnabled_ = false;
     if (singleTrackView_ != nullptr) {
-        singleTrackView_->setLimiter(limiterSettings_, false);
+        singleTrackView_->setLimiter(monopisteLimiterSettings_, false);
     }
     QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
-    settings.setValue(QStringLiteral("limiter/enabled"), false);
+    settings.setValue(QStringLiteral("monopiste/limiter/enabled"), false);
     settings.sync();
-    statusBar()->showMessage(tr("Limiter désactivé."));
+    statusBar()->showMessage(tr("Hard limiter désactivé."));
 }
 
 void DawWindow::updateMonopisteVst()
@@ -836,6 +834,12 @@ void DawWindow::loadSettings()
                                                  limiterSettings_.releaseMs).toFloat();
     limiterSettings_.makeupGainDb = settings.value(QStringLiteral("limiter/current/makeupGainDb"),
                                                     limiterSettings_.makeupGainDb).toFloat();
+    monopisteLimiterEnabled_ = settings.value(QStringLiteral("monopiste/limiter/enabled"),
+                                              monopisteLimiterEnabled_).toBool();
+    monopisteLimiterSettings_.limitDb = settings.value(QStringLiteral("monopiste/limiter/limitDb"),
+                                                       monopisteLimiterSettings_.limitDb).toFloat();
+    monopisteLimiterSettings_.boostDb = settings.value(QStringLiteral("monopiste/limiter/boostDb"),
+                                                       monopisteLimiterSettings_.boostDb).toFloat();
 
     const std::vector<std::pair<QString, QAction*>> actions = {
         {tr("Importer audio"), importAction_},

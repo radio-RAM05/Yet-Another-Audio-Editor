@@ -173,6 +173,10 @@ MainWindow::MainWindow(QWidget* parent)
     connect(waveform_, &WaveformWidget::selectionChanged, this,
             [this](quint64 start, quint64 end) {
                 engine_.setSelection(static_cast<std::size_t>(start), static_cast<std::size_t>(end));
+                if (compressorEnabled_ || equalizerEnabled_ || limiterEnabled_ || vstProcessor_) {
+                    displayBuffer_ = processedBuffer();
+                    waveform_->setDisplayBuffer(displayBuffer_.isEmpty() ? nullptr : &displayBuffer_);
+                }
                 updateActions();
             });
     connect(waveform_, &WaveformWidget::volumeEnvelopeChanged, this, [this] {
@@ -198,6 +202,7 @@ void MainWindow::setBuffer(const yaee::AudioBuffer& buffer, const QString& name)
     engine_.setBuffer(buffer);
     volumeEnvelope_ = yaee::makeVolumeEnvelope(buffer.frameCount(), 1.0F);
     dirty_ = false;
+    bufferReloaded_ = true;
     refresh();
 }
 
@@ -205,6 +210,7 @@ void MainWindow::applyBuffer(const yaee::AudioBuffer& buffer)
 {
     engine_.replaceBuffer(buffer);
     dirty_ = true;
+    bufferReloaded_ = true;
     refresh();
 }
 
@@ -277,9 +283,9 @@ void MainWindow::setGraphicEq(const yaee::GraphicEq& equalizer, bool enabled)
     refresh();
 }
 
-void MainWindow::setLimiter(const yaee::LimiterSettings& settings, bool enabled)
+void MainWindow::setLimiter(const yaee::HardLimiterSettings& settings, bool enabled)
 {
-    limiterSettings_ = settings;
+    hardLimiterSettings_ = settings;
     limiterEnabled_ = enabled;
     refresh();
 }
@@ -295,22 +301,48 @@ yaee::AudioBuffer MainWindow::processedBuffer() const
     if (!engine_.hasBuffer()) {
         return {};
     }
-    yaee::AudioBuffer result = engine_.buffer();
+    const yaee::AudioBuffer& source = engine_.buffer();
+    const std::size_t totalFrames = source.frameCount();
+    const std::size_t start = engine_.hasSelection() ? engine_.selection().first : 0;
+    const std::size_t end = engine_.hasSelection() ? engine_.selection().second : totalFrames;
+    const bool anyEffect = compressorEnabled_ || equalizerEnabled_ || limiterEnabled_
+        || static_cast<bool>(vstProcessor_);
+    if (!anyEffect || end <= start) {
+        return source;
+    }
+
+    const std::size_t segmentFrames = end - start;
+    const std::uint16_t channels = source.channels();
+    std::vector<float> segmentSamples(segmentFrames * channels);
+    for (std::size_t frame = 0; frame < segmentFrames; ++frame) {
+        for (std::uint16_t channel = 0; channel < channels; ++channel) {
+            segmentSamples[frame * channels + channel] = source.sample(start + frame, channel);
+        }
+    }
+    yaee::AudioBuffer segment(source.sampleRate(), channels, std::move(segmentSamples));
+
     if (compressorEnabled_) {
         yaee::Compressor compressor(compressorSettings_);
-        result = compressor.process(result);
+        segment = compressor.process(segment);
     }
     if (equalizerEnabled_) {
-        result = graphicEq_.process(result);
+        segment = graphicEq_.process(segment);
     }
     if (vstProcessor_) {
-        result = vstProcessor_(result);
+        segment = vstProcessor_(segment);
     }
     if (limiterEnabled_) {
-        yaee::Limiter limiter(limiterSettings_);
-        result = limiter.process(result);
+        yaee::HardLimiter limiter(hardLimiterSettings_);
+        segment = limiter.process(segment);
     }
-    return result;
+
+    std::vector<float> outputSamples = source.samples();
+    for (std::size_t frame = 0; frame < segmentFrames; ++frame) {
+        for (std::uint16_t channel = 0; channel < channels; ++channel) {
+            outputSamples[(start + frame) * channels + channel] = segment.sample(frame, channel);
+        }
+    }
+    return yaee::AudioBuffer(source.sampleRate(), channels, std::move(outputSamples));
 }
 
 QString MainWindow::fileName() const
@@ -320,15 +352,19 @@ QString MainWindow::fileName() const
 
 void MainWindow::undo()
 {
+    const std::size_t previousFrames = engine_.buffer().frameCount();
     engine_.undo();
     dirty_ = true;
+    bufferReloaded_ = engine_.buffer().frameCount() != previousFrames;
     refresh();
 }
 
 void MainWindow::redo()
 {
+    const std::size_t previousFrames = engine_.buffer().frameCount();
     engine_.redo();
     dirty_ = true;
+    bufferReloaded_ = engine_.buffer().frameCount() != previousFrames;
     refresh();
 }
 
@@ -370,6 +406,7 @@ void MainWindow::openFile()
     fileName_ = QFileInfo(path).fileName();
     volumeEnvelope_ = yaee::makeVolumeEnvelope(engine_.buffer().frameCount(), 1.0F);
     dirty_ = true;
+    bufferReloaded_ = true;
     emit fileOpened(fileName_);
     refresh();
 }
@@ -440,16 +477,29 @@ void MainWindow::refresh()
 {
     fitVolumeEnvelope();
     displayBuffer_ = processedBuffer();
-    waveform_->setBuffer(displayBuffer_.isEmpty() ? nullptr : &displayBuffer_);
+    if (bufferReloaded_) {
+        waveform_->setBuffer(displayBuffer_.isEmpty() ? nullptr : &displayBuffer_);
+        bufferReloaded_ = false;
+    } else {
+        waveform_->setDisplayBuffer(displayBuffer_.isEmpty() ? nullptr : &displayBuffer_);
+    }
     waveform_->setVolumeEnvelope(volumeEnvelope_);
     const auto selection = engine_.selection();
     waveform_->setSelection(selection.first, selection.second);
 
     if (engine_.hasBuffer()) {
-        infoLabel_->setText(tr("%1 frames, %2 Hz, %3 channel(s)")
+        float peak = 0.0F;
+        for (const float sample : displayBuffer_.samples()) {
+            peak = std::max(peak, std::abs(sample));
+        }
+        const QString peakDb = peak > 0.0F
+            ? QString::number(20.0 * std::log10(static_cast<double>(peak)), 'f', 1)
+            : QStringLiteral("-∞");
+        infoLabel_->setText(tr("%1 frames, %2 Hz, %3 channel(s) — crête : %4 dB")
                                 .arg(static_cast<qulonglong>(engine_.buffer().frameCount()))
                                 .arg(static_cast<qulonglong>(engine_.buffer().sampleRate()))
-                                .arg(static_cast<qulonglong>(engine_.buffer().channels())));
+                                .arg(static_cast<qulonglong>(engine_.buffer().channels()))
+                                .arg(peakDb));
     } else {
         infoLabel_->setText(tr("Aucun fichier ouvert"));
     }

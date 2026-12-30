@@ -23,23 +23,36 @@ WaveformWidget::WaveformWidget(QWidget* parent)
 
 void WaveformWidget::setBuffer(const yaee::AudioBuffer* buffer)
 {
-    const std::size_t newFrames = buffer != nullptr ? buffer->frameCount() : 0;
-    const bool sameLength = buffer_ != nullptr && newFrames > 0 && newFrames == buffer_->frameCount();
     buffer_ = buffer;
+    selectionStart_ = 0;
+    selectionEnd_ = 0;
     dragging_ = false;
     volumeDragging_ = false;
-    if (!sameLength) {
+    viewStartFrame_ = 0;
+    viewFrameCount_ = buffer != nullptr ? buffer->frameCount() : 0;
+    peaksCache_.clear();
+    peaksCacheStart_ = 0;
+    peaksCacheCount_ = 0;
+    peaksCacheWidth_ = 0;
+    update();
+}
+
+void WaveformWidget::setDisplayBuffer(const yaee::AudioBuffer* buffer)
+{
+    buffer_ = buffer;
+    if (buffer_ == nullptr) {
         selectionStart_ = 0;
         selectionEnd_ = 0;
         viewStartFrame_ = 0;
-        viewFrameCount_ = newFrames;
+        viewFrameCount_ = 0;
     } else {
-        selectionStart_ = std::min(selectionStart_, newFrames);
-        selectionEnd_ = std::min(selectionEnd_, newFrames);
-        if (viewFrameCount_ == 0 || viewFrameCount_ > newFrames) {
-            viewFrameCount_ = newFrames;
+        const std::size_t frames = buffer_->frameCount();
+        selectionStart_ = std::min(selectionStart_, frames);
+        selectionEnd_ = std::min(selectionEnd_, frames);
+        if (viewFrameCount_ == 0 || viewFrameCount_ > frames) {
+            viewFrameCount_ = frames;
         }
-        viewStartFrame_ = std::min(viewStartFrame_, newFrames - viewFrameCount_);
+        viewStartFrame_ = std::min(viewStartFrame_, frames - viewFrameCount_);
     }
     peaksCache_.clear();
     peaksCacheStart_ = 0;

@@ -3,7 +3,7 @@
 #include "audio/Compressor.h"
 #include "audio/EditorEngine.h"
 #include "audio/GraphicEq.h"
-#include "audio/Limiter.h"
+#include "audio/HardLimiter.h"
 
 #include <QWidget>
 #include <QString>
@@ -45,7 +45,7 @@ public:
 
     void setCompressor(const yaee::CompressorSettings& settings, bool enabled);
     void setGraphicEq(const yaee::GraphicEq& equalizer, bool enabled);
-    void setLimiter(const yaee::LimiterSettings& settings, bool enabled);
+    void setLimiter(const yaee::HardLimiterSettings& settings, bool enabled);
     void setVstProcessor(std::function<yaee::AudioBuffer(const yaee::AudioBuffer&)> processor);
 
 signals:
@@ -83,8 +83,9 @@ private:
     bool compressorEnabled_ = false;
     yaee::GraphicEq graphicEq_;
     bool equalizerEnabled_ = false;
-    yaee::LimiterSettings limiterSettings_;
+    yaee::HardLimiterSettings hardLimiterSettings_;
     bool limiterEnabled_ = false;
     std::function<yaee::AudioBuffer(const yaee::AudioBuffer&)> vstProcessor_;
     yaee::AudioBuffer displayBuffer_;
+    bool bufferReloaded_ = false;
 };

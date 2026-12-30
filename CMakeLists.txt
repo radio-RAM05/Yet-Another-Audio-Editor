@@ -23,6 +23,8 @@ add_library(yaee_core
     src/audio/Compressor.h
     src/audio/GraphicEq.cpp
     src/audio/GraphicEq.h
+    src/audio/HardLimiter.cpp
+    src/audio/HardLimiter.h
     src/audio/Limiter.cpp
     src/audio/Limiter.h
     src/audio/Mp3File.h

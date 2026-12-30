@@ -2,6 +2,7 @@
 
 #include "daw/Session.h"
 #include "audio/Limiter.h"
+#include "audio/HardLimiter.h"
 #include "audio/Compressor.h"
 #include "audio/GraphicEq.h"
 
@@ -73,7 +74,7 @@ private:
     bool applySingleTrackView();
     void openSettings();
     void openLimiter();
-    void applyLimiterPreset(float thresholdDb, float makeupGainDb);
+    void applyLimiterPreset(float limitDb, float boostDb);
     void disableLimiter();
     void updateMonopisteVst();
     void splitSelectedClip();
@@ -154,6 +155,8 @@ private:
     std::shared_ptr<yaee::Vst3Host> vst3Host_;
     yaee::LimiterSettings limiterSettings_;
     bool limiterEnabled_ = false;
+    yaee::HardLimiterSettings monopisteLimiterSettings_;
+    bool monopisteLimiterEnabled_ = false;
     bool recording_ = false;
     std::size_t recordingStartFrame_ = 0;
     std::vector<yaee::AudioPeak> recordingPeaks_;

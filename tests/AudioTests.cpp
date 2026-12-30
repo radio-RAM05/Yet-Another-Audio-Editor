@@ -2,6 +2,7 @@
 #include "audio/Compressor.h"
 #include "audio/EditorEngine.h"
 #include "audio/GraphicEq.h"
+#include "audio/HardLimiter.h"
 #include "audio/Limiter.h"
 #include "audio/WavFile.h"
 
@@ -106,6 +107,57 @@ void testLimiter()
     expect(std::abs(output.sample(1, 0)) <= 1.0F, "The limiter must prevent clipping.");
     expect(std::abs(output.sample(1, 0)) < std::abs(input.sample(1, 0)),
            "The limiter must attenuate signals above the threshold.");
+}
+
+void testHardLimiter()
+{
+    yaee::HardLimiterSettings settings;
+    settings.limitDb = -6.0F;
+    settings.boostDb = 0.0F;
+    settings.releaseMs = 100.0F;
+    const float limit = std::pow(10.0F, settings.limitDb / 20.0F);
+    yaee::HardLimiter limiter(settings);
+
+    const AudioBuffer loudInput(48000, 1, {0.1F, 2.0F, -2.0F, 0.1F});
+    const AudioBuffer loudOutput = limiter.process(loudInput);
+    expect(loudOutput.frameCount() == loudInput.frameCount(),
+           "The hard limiter must preserve the frame count.");
+    expectNear(std::abs(loudOutput.sample(1, 0)), limit);
+    expectNear(std::abs(loudOutput.sample(2, 0)), limit);
+    for (const float sample : loudOutput.samples()) {
+        expect(std::abs(sample) <= limit + 1e-5F,
+               "The hard limiter must hard-clip every sample at the limit.");
+    }
+
+    const AudioBuffer quietInput(48000, 1, {0.1F, 0.2F, -0.2F, 0.1F});
+    const AudioBuffer quietOutput = limiter.process(quietInput);
+    for (std::size_t frame = 0; frame < quietInput.frameCount(); ++frame) {
+        expectNear(quietOutput.sample(frame, 0), quietInput.sample(frame, 0));
+    }
+
+    yaee::HardLimiterSettings boostSettings = settings;
+    boostSettings.boostDb = 6.0F;
+    boostSettings.limitDb = 0.0F;
+    yaee::HardLimiter boostLimiter(boostSettings);
+    const AudioBuffer boostInput(48000, 1, {0.25F, 0.25F});
+    const AudioBuffer boostOutput = boostLimiter.process(boostInput);
+    expectNear(boostOutput.sample(0, 0), 0.25F * std::pow(10.0F, 6.0F / 20.0F));
+
+    yaee::HardLimiterSettings releaseSettings = settings;
+    releaseSettings.limitDb = 0.0F;
+    releaseSettings.boostDb = 6.0F;
+    releaseSettings.releaseMs = 100.0F;
+    yaee::HardLimiter releaseLimiter(releaseSettings);
+    std::vector<float> releaseSamples(4800, 0.1F);
+    releaseSamples[1] = 0.9F;
+    const AudioBuffer releaseInput(48000, 1, std::move(releaseSamples));
+    const AudioBuffer releaseOutput = releaseLimiter.process(releaseInput);
+    expectNear(releaseOutput.sample(0, 0), 0.1F * std::pow(10.0F, 6.0F / 20.0F));
+    expectNear(std::abs(releaseOutput.sample(1, 0)), 1.0F);
+    expect(releaseOutput.sample(2, 0) < releaseOutput.sample(0, 0),
+           "The hard limiter release must attenuate the signal after a peak.");
+    expect(releaseOutput.sample(4799, 0) > releaseOutput.sample(2, 0),
+           "The hard limiter release must recover gradually after a peak.");
 }
 
 void testCompressor()
@@ -317,6 +369,7 @@ int main()
         {"AudioPeaks", testAudioPeaks},
         {"VolumeEnvelope", testVolumeEnvelope},
         {"Limiter", testLimiter},
+        {"HardLimiter", testHardLimiter},
         {"Compressor", testCompressor},
         {"GraphicEq", testGraphicEq},
         {"WavRoundTrip", testWavRoundTrip},

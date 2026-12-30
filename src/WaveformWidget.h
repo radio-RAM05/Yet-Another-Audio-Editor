@@ -17,6 +17,7 @@ public:
     explicit WaveformWidget(QWidget* parent = nullptr);
 
     void setBuffer(const yaee::AudioBuffer* buffer);
+    void setDisplayBuffer(const yaee::AudioBuffer* buffer);
     void setSelection(std::size_t start, std::size_t end);
     void setVolumeEnvelope(const std::vector<yaee::VolumePoint>& envelope);
     const std::vector<yaee::VolumePoint>& volumeEnvelope() const;
