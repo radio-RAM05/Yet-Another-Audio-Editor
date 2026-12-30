@@ -221,16 +221,38 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
     }
 
     if (!volumeEnvelope_.empty()) {
+        const std::size_t viewEnd = viewStart + viewCount;
         painter.setPen(QPen(QColor(255, 200, 80), 2));
         for (std::size_t index = 1; index < volumeEnvelope_.size(); ++index) {
             const yaee::VolumePoint& previous = volumeEnvelope_[index - 1];
             const yaee::VolumePoint& point = volumeEnvelope_[index];
-            const int x1 = xForFrame(previous.frame);
-            const int x2 = xForFrame(point.frame);
+            const double of1 = static_cast<double>(previous.frame);
+            const double of2 = static_cast<double>(point.frame);
+            const double og1 = previous.gain;
+            const double og2 = point.gain;
+            if (of2 < static_cast<double>(viewStart) || of1 > static_cast<double>(viewEnd)) {
+                continue;
+            }
+            double f1 = of1;
+            double f2 = of2;
+            double g1 = og1;
+            double g2 = og2;
+            if (of1 < static_cast<double>(viewStart)) {
+                const double t = of2 > of1 ? (static_cast<double>(viewStart) - of1) / (of2 - of1) : 0.0;
+                g1 = og1 + (og2 - og1) * t;
+                f1 = static_cast<double>(viewStart);
+            }
+            if (of2 > static_cast<double>(viewEnd)) {
+                const double t = of2 > of1 ? (static_cast<double>(viewEnd) - of1) / (of2 - of1) : 0.0;
+                g2 = og1 + (og2 - og1) * t;
+                f2 = static_cast<double>(viewEnd);
+            }
+            const int x1 = xForFrame(static_cast<std::size_t>(f1));
+            const int x2 = xForFrame(static_cast<std::size_t>(f2));
             if (x1 < 0 || x2 < 0) {
                 continue;
             }
-            painter.drawLine(x1, envelopeY(previous.gain), x2, envelopeY(point.gain));
+            painter.drawLine(x1, envelopeY(static_cast<float>(g1)), x2, envelopeY(static_cast<float>(g2)));
         }
         painter.setPen(QPen(QColor(255, 220, 120), 1));
         painter.setBrush(QColor(255, 200, 80));

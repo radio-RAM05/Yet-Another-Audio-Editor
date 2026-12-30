@@ -1732,19 +1732,16 @@ void DawWindow::refreshFileList()
     if (fileList_ == nullptr) {
         return;
     }
-    const int currentRow = fileList_->currentRow();
     fileList_->blockSignals(true);
     fileList_->clear();
     for (std::size_t i = 0; i < loadedFiles_.size(); ++i) {
         auto* item = new QListWidgetItem(loadedFiles_[i].name, fileList_);
         item->setData(Qt::UserRole, static_cast<qulonglong>(loadedFiles_[i].id));
     }
-    fileList_->blockSignals(false);
     if (currentFileIndex_ >= 0 && currentFileIndex_ < static_cast<int>(loadedFiles_.size())) {
         fileList_->setCurrentRow(currentFileIndex_);
-    } else if (currentRow >= 0 && currentRow < static_cast<int>(loadedFiles_.size())) {
-        fileList_->setCurrentRow(currentRow);
     }
+    fileList_->blockSignals(false);
 }
 
 void DawWindow::refreshActivePluginsList()
@@ -1769,6 +1766,9 @@ void DawWindow::onFileSelectionChanged()
     }
     const int row = fileList_->currentRow();
     if (row < 0 || row >= static_cast<int>(loadedFiles_.size())) {
+        return;
+    }
+    if (row == currentFileIndex_ && singleTrackView_->hasBuffer()) {
         return;
     }
     currentFileIndex_ = row;
