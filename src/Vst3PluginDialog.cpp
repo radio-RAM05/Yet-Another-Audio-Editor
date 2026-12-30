@@ -147,7 +147,7 @@ void Vst3PluginDialog::setScanInProgress(bool inProgress)
     scanDirectoryButton_->setEnabled(!inProgress);
     loadButton_->setEnabled(!inProgress);
     unloadButton_->setEnabled(!inProgress);
-    openEditorButton_->setEnabled(!inProgress);
+    openEditorButton_->setEnabled(!inProgress && host_ && host_->isLoaded());
     parametersButton_->setEnabled(false);
 }
 
