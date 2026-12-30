@@ -35,6 +35,7 @@ public:
     void setVolumeEnvelope(const std::vector<yaee::VolumePoint>& envelope);
     const std::vector<yaee::VolumePoint>& volumeEnvelope() const;
     void setPlayheadFrame(std::size_t frame);
+    void setViewRange(std::size_t startFrame, std::size_t frameCount);
     QString fileName() const;
 
 signals:
@@ -45,6 +46,9 @@ signals:
     void compressorRequested();
     void equalizerRequested();
     void vstRequested();
+    void zoomRequested(int delta, quint64 anchorFrame);
+    void playheadRequested(quint64 frame);
+    void viewRangeChanged(std::size_t startFrame, std::size_t frameCount);
 
 private:
     void refresh();

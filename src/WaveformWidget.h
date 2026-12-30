@@ -21,16 +21,20 @@ public:
     void setVolumeEnvelope(const std::vector<yaee::VolumePoint>& envelope);
     const std::vector<yaee::VolumePoint>& volumeEnvelope() const;
     void setPlayheadFrame(std::size_t frame);
+    void setViewRange(std::size_t startFrame, std::size_t frames);
 
 signals:
     void selectionChanged(quint64 start, quint64 end);
     void volumeEnvelopeChanged();
+    void zoomRequested(int delta, quint64 anchorFrame);
+    void playheadRequested(quint64 frame);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
 
 private:
     std::size_t frameAt(int x) const;
@@ -52,4 +56,6 @@ private:
     std::size_t dragVolumeFrame_ = 0;
     float dragVolumeGain_ = 1.0F;
     QPoint dragOrigin_;
+    std::size_t viewStartFrame_ = 0;
+    std::size_t viewFrameCount_ = 0;
 };

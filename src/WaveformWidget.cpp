@@ -6,6 +6,7 @@
 #include <QPalette>
 #include <QSizePolicy>
 #include <QString>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,8 @@ void WaveformWidget::setBuffer(const yaee::AudioBuffer* buffer)
     selectionEnd_ = 0;
     dragging_ = false;
     volumeDragging_ = false;
+    viewStartFrame_ = 0;
+    viewFrameCount_ = buffer != nullptr ? buffer->frameCount() : 0;
     update();
 }
 
@@ -60,6 +63,20 @@ void WaveformWidget::setPlayheadFrame(std::size_t frame)
         return;
     }
     playheadFrame_ = frame;
+    update();
+}
+
+void WaveformWidget::setViewRange(std::size_t startFrame, std::size_t frames)
+{
+    if (buffer_ == nullptr || buffer_->isEmpty()) {
+        viewStartFrame_ = 0;
+        viewFrameCount_ = 0;
+        update();
+        return;
+    }
+    const std::size_t total = buffer_->frameCount();
+    viewFrameCount_ = frames == 0 ? total : std::min(frames, total);
+    viewStartFrame_ = viewFrameCount_ >= total ? 0 : std::min(startFrame, total - viewFrameCount_);
     update();
 }
 
@@ -127,6 +144,11 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
         return;
     }
 
+    const std::size_t totalFrames = buffer_->frameCount();
+    const std::size_t viewStart = std::min(viewStartFrame_, totalFrames);
+    const std::size_t viewCount = viewFrameCount_ == 0
+        ? totalFrames : std::min(viewFrameCount_, totalFrames - viewStart);
+
     if (selectionEnd_ > selectionStart_) {
         const int startX = xForFrame(selectionStart_);
         const int endX = xForFrame(selectionEnd_);
@@ -141,11 +163,12 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
     };
 
     for (int x = 0; x < width(); ++x) {
-        const std::size_t frameCount = buffer_->frameCount();
-        std::size_t start = static_cast<std::size_t>(static_cast<double>(x) / width() * frameCount);
-        std::size_t end = static_cast<std::size_t>(static_cast<double>(x + 1) / width() * frameCount);
-        start = std::min(start, frameCount - 1);
-        end = std::max(start + 1, std::min(end, frameCount));
+        const double ratioStart = static_cast<double>(x) / width();
+        const double ratioEnd = static_cast<double>(x + 1) / width();
+        std::size_t start = viewStart + static_cast<std::size_t>(ratioStart * viewCount);
+        std::size_t end = viewStart + static_cast<std::size_t>(ratioEnd * viewCount);
+        start = std::min(start, totalFrames - 1);
+        end = std::max(start + 1, std::min(end, totalFrames));
 
         float minimum = 1.0F;
         float maximum = -1.0F;
@@ -171,6 +194,9 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
         painter.setBrush(QColor(255, 200, 80));
         for (const yaee::VolumePoint& point : volumeEnvelope_) {
             const int x = xForFrame(point.frame);
+            if (x < -10 || x > width() + 10) {
+                continue;
+            }
             const int y = envelopeY(point.gain);
             painter.drawRect(x - 3, y - 3, 6, 6);
         }
@@ -178,8 +204,10 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
     }
 
     painter.setPen(QColor(240, 80, 80));
-    painter.drawLine(xForFrame(std::min(playheadFrame_, buffer_->frameCount())), 0,
-                     xForFrame(std::min(playheadFrame_, buffer_->frameCount())), height());
+    const int playheadX = xForFrame(std::min(playheadFrame_, totalFrames));
+    if (playheadX >= 0 && playheadX <= width()) {
+        painter.drawLine(playheadX, 0, playheadX, height());
+    }
 }
 
 void WaveformWidget::mousePressEvent(QMouseEvent* event)
@@ -224,8 +252,10 @@ void WaveformWidget::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    const std::size_t clickedFrame = frameAt(event->pos().x());
+    emit playheadRequested(clickedFrame);
     dragging_ = true;
-    dragAnchor_ = frameAt(event->pos().x());
+    dragAnchor_ = clickedFrame;
     setSelection(dragAnchor_, dragAnchor_);
     emit selectionChanged(dragAnchor_, dragAnchor_);
     event->accept();
@@ -291,13 +321,33 @@ void WaveformWidget::mouseReleaseEvent(QMouseEvent* event)
     QWidget::mouseReleaseEvent(event);
 }
 
+void WaveformWidget::wheelEvent(QWheelEvent* event)
+{
+    if (buffer_ == nullptr || buffer_->isEmpty()) {
+        QWidget::wheelEvent(event);
+        return;
+    }
+    const int delta = event->angleDelta().y();
+    if (delta == 0) {
+        QWidget::wheelEvent(event);
+        return;
+    }
+    const std::size_t anchorFrame = frameAt(event->position().x());
+    emit zoomRequested(delta > 0 ? 1 : -1, anchorFrame);
+    event->accept();
+}
+
 std::size_t WaveformWidget::frameAt(int x) const
 {
     if (buffer_ == nullptr || buffer_->isEmpty() || width() <= 0) {
         return 0;
     }
+    const std::size_t totalFrames = buffer_->frameCount();
+    const std::size_t viewStart = std::min(viewStartFrame_, totalFrames);
+    const std::size_t viewCount = viewFrameCount_ == 0
+        ? totalFrames : std::min(viewFrameCount_, totalFrames - viewStart);
     const double ratio = std::clamp(static_cast<double>(x) / width(), 0.0, 1.0);
-    return std::min(buffer_->frameCount(), static_cast<std::size_t>(ratio * buffer_->frameCount()));
+    return std::min(totalFrames, viewStart + static_cast<std::size_t>(ratio * viewCount));
 }
 
 int WaveformWidget::xForFrame(std::size_t frame) const
@@ -305,7 +355,13 @@ int WaveformWidget::xForFrame(std::size_t frame) const
     if (buffer_ == nullptr || buffer_->isEmpty() || width() <= 1) {
         return 0;
     }
-    frame = std::min(frame, buffer_->frameCount());
-    const double ratio = static_cast<double>(frame) / buffer_->frameCount();
+    const std::size_t totalFrames = buffer_->frameCount();
+    const std::size_t viewStart = std::min(viewStartFrame_, totalFrames);
+    const std::size_t viewCount = viewFrameCount_ == 0
+        ? totalFrames : std::min(viewFrameCount_, totalFrames - viewStart);
+    if (viewCount == 0 || frame < viewStart || frame > viewStart + viewCount) {
+        return -1;
+    }
+    const double ratio = static_cast<double>(frame - viewStart) / viewCount;
     return static_cast<int>(std::lround(ratio * (width() - 1)));
 }

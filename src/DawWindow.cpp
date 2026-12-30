@@ -195,15 +195,6 @@ DawWindow::DawWindow(QWidget* parent)
 
     initializeAudioDevices();
 
-    auto* rulerRow = new QHBoxLayout;
-    auto* rulerSpacer = new QWidget(central);
-    rulerSpacer->setFixedWidth(headerWidth);
-    ruler_ = new TimelineRuler(central);
-    connect(ruler_, &TimelineRuler::zoomRequested, this, &DawWindow::zoomTimeline);
-    rulerRow->addWidget(rulerSpacer);
-    rulerRow->addWidget(ruler_, 1);
-    mainLayout->addLayout(rulerRow);
-
     auto* scrollArea = new QScrollArea(central);
     scrollArea->setWidgetResizable(true);
     auto* tracksContainer = new QWidget(scrollArea);
@@ -246,7 +237,17 @@ DawWindow::DawWindow(QWidget* parent)
     connect(singleTrackView_, &MainWindow::vstRequested, this, [this] {
         openVstDialog();
     });
+    connect(singleTrackView_, &MainWindow::zoomRequested, this, [this](int delta, quint64 anchorFrame) {
+        zoomTimeline(delta, anchorFrame);
+    });
+    connect(singleTrackView_, &MainWindow::playheadRequested, this, [this](quint64 frame) {
+        requestPlayhead(static_cast<std::size_t>(frame));
+    });
     viewStack_->addWidget(singleTrackView_);
+    
+    ruler_ = new TimelineRuler(this);
+    connect(ruler_, &TimelineRuler::zoomRequested, this, &DawWindow::zoomTimeline);
+    
     auto* windowCentral = new QWidget(this);
     auto* windowLayout = new QHBoxLayout(windowCentral);
     windowLayout->setContentsMargins(0, 0, 0, 0);
@@ -254,6 +255,14 @@ DawWindow::DawWindow(QWidget* parent)
     windowLayout->addWidget(createSidePanel());
     auto* rightLayout = new QVBoxLayout;
     rightLayout->setContentsMargins(0, 0, 0, 0);
+    rightLayout->setSpacing(0);
+    auto* rulerRow = new QHBoxLayout;
+    rulerRow->setContentsMargins(0, 0, 0, 0);
+    auto* rulerSpacer = new QWidget(this);
+    rulerSpacer->setFixedWidth(headerWidth);
+    rulerRow->addWidget(rulerSpacer);
+    rulerRow->addWidget(ruler_, 1);
+    rightLayout->addLayout(rulerRow);
     rightLayout->addWidget(viewStack_, 1);
     rightLayout->addWidget(transportWidget);
     windowLayout->addLayout(rightLayout, 1);
@@ -638,8 +647,17 @@ void DawWindow::toggleViewMode()
             singleTrackView_->setBuffer(file.buffer, file.name);
             singleTrackView_->setVolumeEnvelope(file.volumeEnvelope);
             loadingFile_ = false;
+            if (ruler_ != nullptr) {
+                ruler_->setDurationFrames(file.buffer.frameCount());
+                ruler_->setSampleRate(file.buffer.sampleRate());
+                ruler_->setPlayheadFrame(playheadFrame_);
+            }
+            singleTrackView_->setViewRange(viewStartFrame_, currentViewDuration());
         } else {
             singleTrackView_->setBuffer(yaee::AudioBuffer());
+            if (ruler_ != nullptr) {
+                ruler_->setDurationFrames(0);
+            }
         }
         viewStack_->setCurrentWidget(singleTrackView_);
         viewModeAction_->setChecked(true);
@@ -660,6 +678,11 @@ void DawWindow::toggleViewMode()
     importAction_->setEnabled(importWatcher_ == nullptr);
     rebuildTracks();
     updateUndoActions();
+    if (ruler_ != nullptr) {
+        ruler_->setDurationFrames(durationFrames());
+        ruler_->setSampleRate(session_.sampleRate());
+        ruler_->setPlayheadFrame(playheadFrame_);
+    }
     statusBar()->showMessage(tr("Vue multipiste."));
 }
 
@@ -1525,9 +1548,14 @@ void DawWindow::advancePlayhead()
 
 void DawWindow::refreshPlayhead()
 {
-    ruler_->setPlayheadFrame(playheadFrame_);
+    if (ruler_ != nullptr) {
+        ruler_->setPlayheadFrame(playheadFrame_);
+    }
     for (ClipLane* lane : lanes_) {
         lane->setPlayheadFrame(playheadFrame_);
+    }
+    if (viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_ && singleTrackView_ != nullptr) {
+        singleTrackView_->setPlayheadFrame(playheadFrame_);
     }
     updateTimeCounter();
 }
@@ -1574,9 +1602,14 @@ void DawWindow::updateTimelineView()
     const std::size_t visibleDuration = currentViewDuration();
     const std::size_t maximumStart = fullDuration > visibleDuration ? fullDuration - visibleDuration : 0;
     viewStartFrame_ = std::min(viewStartFrame_, maximumStart);
-    ruler_->setViewRange(viewStartFrame_, visibleDuration);
+    if (ruler_ != nullptr) {
+        ruler_->setViewRange(viewStartFrame_, visibleDuration);
+    }
     for (ClipLane* lane : lanes_) {
         lane->setViewRange(viewStartFrame_, visibleDuration);
+    }
+    if (viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_ && singleTrackView_ != nullptr) {
+        singleTrackView_->setViewRange(viewStartFrame_, visibleDuration);
     }
 }
 
@@ -1616,6 +1649,12 @@ void DawWindow::requestPlayhead(std::size_t frame)
 
 std::size_t DawWindow::durationFrames() const
 {
+    if (viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
+        if (currentFileIndex_ >= 0 && currentFileIndex_ < static_cast<int>(loadedFiles_.size())) {
+            return loadedFiles_[currentFileIndex_].buffer.frameCount();
+        }
+        return 0;
+    }
     const std::size_t minimum = static_cast<std::size_t>(session_.sampleRate()) * 60U;
     const std::size_t recordingDuration = recording_
         ? recordingStartFrame_ + recordingPreviewFrames_ : 0;
@@ -1712,6 +1751,14 @@ void DawWindow::onFileSelectionChanged()
     singleTrackView_->setBuffer(file.buffer, file.name);
     singleTrackView_->setVolumeEnvelope(file.volumeEnvelope);
     loadingFile_ = false;
+    if (ruler_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
+        ruler_->setDurationFrames(file.buffer.frameCount());
+        ruler_->setSampleRate(file.buffer.sampleRate());
+        ruler_->setPlayheadFrame(playheadFrame_);
+        viewStartFrame_ = 0;
+        timelineZoom_ = 1.0;
+        updateTimelineView();
+    }
     statusBar()->showMessage(tr("Fichier chargé : %1").arg(file.name));
 }
 

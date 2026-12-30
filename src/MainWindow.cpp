@@ -121,6 +121,12 @@ MainWindow::MainWindow(QWidget* parent)
         dirty_ = true;
         emit contentChanged();
     });
+    connect(waveform_, &WaveformWidget::zoomRequested, this, [this](int delta, quint64 anchorFrame) {
+        emit zoomRequested(delta, anchorFrame);
+    });
+    connect(waveform_, &WaveformWidget::playheadRequested, this, [this](quint64 frame) {
+        emit playheadRequested(frame);
+    });
 
     refresh();
 }
@@ -190,6 +196,11 @@ const std::vector<yaee::VolumePoint>& MainWindow::volumeEnvelope() const
 void MainWindow::setPlayheadFrame(std::size_t frame)
 {
     waveform_->setPlayheadFrame(frame);
+}
+
+void MainWindow::setViewRange(std::size_t startFrame, std::size_t frameCount)
+{
+    waveform_->setViewRange(startFrame, frameCount);
 }
 
 QString MainWindow::fileName() const
