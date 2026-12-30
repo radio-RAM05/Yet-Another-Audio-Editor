@@ -56,6 +56,8 @@ MainWindow::MainWindow(QWidget* parent)
     cutAction_ = new QAction(tr("Co&uper"), this);
     cutAction_->setShortcut(QKeySequence::Cut);
     connect(cutAction_, &QAction::triggered, this, [this] {
+        undoOps_.push_back({false, {}});
+        redoOps_.clear();
         engine_.cut();
         dirty_ = true;
         refresh();
@@ -73,6 +75,8 @@ MainWindow::MainWindow(QWidget* parent)
     pasteAction_ = new QAction(tr("Col&ler"), this);
     pasteAction_->setShortcut(QKeySequence::Paste);
     connect(pasteAction_, &QAction::triggered, this, [this] {
+        undoOps_.push_back({false, {}});
+        redoOps_.clear();
         engine_.paste();
         dirty_ = true;
         refresh();
@@ -107,6 +111,8 @@ MainWindow::MainWindow(QWidget* parent)
     toolBar_->addWidget(normalizationButton_);
     connect(applyButton, &QPushButton::clicked, this, [this, normSpinBox, normContent] {
         if (engine_.hasBuffer()) {
+            undoOps_.push_back({false, {}});
+            redoOps_.clear();
             engine_.normalize(static_cast<float>(normSpinBox->value()));
             dirty_ = true;
             refresh();
@@ -196,12 +202,18 @@ MainWindow::MainWindow(QWidget* parent)
 
 void MainWindow::setBuffer(const yaee::AudioBuffer& buffer, const QString& name)
 {
+    const bool contentChanged = name != fileName_
+        || buffer.frameCount() != engine_.buffer().frameCount();
     if (!name.isEmpty()) {
         fileName_ = name;
     }
     engine_.setBuffer(buffer);
     volumeEnvelope_ = yaee::makeVolumeEnvelope(buffer.frameCount(), 1.0F);
     dirty_ = false;
+    if (contentChanged) {
+        undoOps_.clear();
+        redoOps_.clear();
+    }
     bufferReloaded_ = true;
     refresh();
 }
@@ -296,6 +308,39 @@ void MainWindow::setVstProcessor(std::function<yaee::AudioBuffer(const yaee::Aud
     refresh();
 }
 
+MainWindow::EffectsState MainWindow::captureEffects() const
+{
+    EffectsState state;
+    state.compressorSettings = compressorSettings_;
+    state.compressorEnabled = compressorEnabled_;
+    state.graphicEq = graphicEq_;
+    state.equalizerEnabled = equalizerEnabled_;
+    state.limiterSettings = hardLimiterSettings_;
+    state.limiterEnabled = limiterEnabled_;
+    state.vstProcessor = vstProcessor_;
+    return state;
+}
+
+void MainWindow::applyEffects(const EffectsState& state)
+{
+    compressorSettings_ = state.compressorSettings;
+    compressorEnabled_ = state.compressorEnabled;
+    graphicEq_ = state.graphicEq;
+    equalizerEnabled_ = state.equalizerEnabled;
+    hardLimiterSettings_ = state.limiterSettings;
+    limiterEnabled_ = state.limiterEnabled;
+    vstProcessor_ = state.vstProcessor;
+    refresh();
+}
+
+void MainWindow::pushEffectsHistory()
+{
+    undoOps_.push_back({true, captureEffects()});
+    redoOps_.clear();
+    updateActions();
+    emit historyChanged();
+}
+
 yaee::AudioBuffer MainWindow::processedBuffer() const
 {
     if (!engine_.hasBuffer()) {
@@ -352,6 +397,17 @@ QString MainWindow::fileName() const
 
 void MainWindow::undo()
 {
+    if (!undoOps_.empty() && undoOps_.back().effects) {
+        const HistoryOp op = undoOps_.back();
+        undoOps_.pop_back();
+        redoOps_.push_back({true, captureEffects()});
+        applyEffects(op.state);
+        return;
+    }
+    if (!undoOps_.empty()) {
+        undoOps_.pop_back();
+        redoOps_.push_back({false, {}});
+    }
     const std::size_t previousFrames = engine_.buffer().frameCount();
     engine_.undo();
     dirty_ = true;
@@ -361,6 +417,17 @@ void MainWindow::undo()
 
 void MainWindow::redo()
 {
+    if (!redoOps_.empty() && redoOps_.back().effects) {
+        const HistoryOp op = redoOps_.back();
+        redoOps_.pop_back();
+        undoOps_.push_back({true, captureEffects()});
+        applyEffects(op.state);
+        return;
+    }
+    if (!redoOps_.empty()) {
+        redoOps_.pop_back();
+        undoOps_.push_back({false, {}});
+    }
     const std::size_t previousFrames = engine_.buffer().frameCount();
     engine_.redo();
     dirty_ = true;
@@ -370,12 +437,12 @@ void MainWindow::redo()
 
 bool MainWindow::canUndo() const
 {
-    return engine_.canUndo();
+    return !undoOps_.empty() || engine_.canUndo();
 }
 
 bool MainWindow::canRedo() const
 {
-    return engine_.canRedo();
+    return !redoOps_.empty() || engine_.canRedo();
 }
 
 void MainWindow::openFile()
@@ -406,15 +473,17 @@ void MainWindow::openFile()
     fileName_ = QFileInfo(path).fileName();
     volumeEnvelope_ = yaee::makeVolumeEnvelope(engine_.buffer().frameCount(), 1.0F);
     dirty_ = true;
+    undoOps_.clear();
+    redoOps_.clear();
     bufferReloaded_ = true;
     emit fileOpened(fileName_);
     refresh();
 }
 
-void MainWindow::saveFile()
+bool MainWindow::saveFile()
 {
     if (!engine_.hasBuffer()) {
-        return;
+        return false;
     }
 
     QString selectedFilter;
@@ -424,7 +493,7 @@ void MainWindow::saveFile()
                                                 tr("Fichiers WAV (*.wav);;Fichiers MP3 (*.mp3)"),
                                                 &selectedFilter);
     if (path.isEmpty()) {
-        return;
+        return false;
     }
 
     const bool wavExtension = path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
@@ -443,7 +512,10 @@ void MainWindow::saveFile()
         : output.saveWav(path.toStdString(), &error);
     if (!saved) {
         QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
+        return false;
     }
+    dirty_ = false;
+    return true;
 }
 
 void MainWindow::fitVolumeEnvelope()

@@ -36,7 +36,7 @@ public:
     bool canUndo() const;
     bool canRedo() const;
     void openFile();
-    void saveFile();
+    bool saveFile();
     void setVolumeEnvelope(const std::vector<yaee::VolumePoint>& envelope);
     const std::vector<yaee::VolumePoint>& volumeEnvelope() const;
     void setPlayheadFrame(std::size_t frame);
@@ -47,6 +47,7 @@ public:
     void setGraphicEq(const yaee::GraphicEq& equalizer, bool enabled);
     void setLimiter(const yaee::HardLimiterSettings& settings, bool enabled);
     void setVstProcessor(std::function<yaee::AudioBuffer(const yaee::AudioBuffer&)> processor);
+    void pushEffectsHistory();
 
 signals:
     void historyChanged();
@@ -61,9 +62,27 @@ signals:
     void playheadRequested(quint64 frame);
 
 private:
+    struct EffectsState
+    {
+        yaee::CompressorSettings compressorSettings;
+        bool compressorEnabled = false;
+        yaee::GraphicEq graphicEq;
+        bool equalizerEnabled = false;
+        yaee::HardLimiterSettings limiterSettings;
+        bool limiterEnabled = false;
+        std::function<yaee::AudioBuffer(const yaee::AudioBuffer&)> vstProcessor;
+    };
+    struct HistoryOp
+    {
+        bool effects = false;
+        EffectsState state;
+    };
+
     void refresh();
     void updateActions();
     void fitVolumeEnvelope();
+    EffectsState captureEffects() const;
+    void applyEffects(const EffectsState& state);
 
     yaee::EditorEngine engine_;
     WaveformWidget* waveform_ = nullptr;
@@ -88,4 +107,6 @@ private:
     std::function<yaee::AudioBuffer(const yaee::AudioBuffer&)> vstProcessor_;
     yaee::AudioBuffer displayBuffer_;
     bool bufferReloaded_ = false;
+    std::vector<HistoryOp> undoOps_;
+    std::vector<HistoryOp> redoOps_;
 };

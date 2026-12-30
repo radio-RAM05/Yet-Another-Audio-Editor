@@ -285,6 +285,10 @@ DawWindow::DawWindow(QWidget* parent)
     importAction_->setShortcut(QKeySequence::Open);
     connect(importAction_, &QAction::triggered, this, [this] { importAudio(); });
 
+    closeFileAction_ = fileMenu->addAction(tr("&Fermer le clip"));
+    closeFileAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+W")));
+    connect(closeFileAction_, &QAction::triggered, this, [this] { closeCurrentFile(); });
+
     saveClipAction_ = fileMenu->addAction(tr("Sauver le clip..."));
     saveClipAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+C")));
     connect(saveClipAction_, &QAction::triggered, this, [this] { saveClip(); });
@@ -528,6 +532,57 @@ void DawWindow::importAudio()
     }));
 }
 
+void DawWindow::closeCurrentFile()
+{
+    if (viewStack_ == nullptr || viewStack_->currentWidget() != singleTrackView_) {
+        statusBar()->showMessage(tr("Basculez en vue monopiste pour fermer un clip."));
+        return;
+    }
+    if (singleTrackView_ == nullptr || !singleTrackView_->hasBuffer()) {
+        return;
+    }
+
+    if (singleTrackView_->isDirty()) {
+        QMessageBox box(QMessageBox::Warning, tr("Fermer le clip"),
+                        tr("« %1 » a été modifié. Sauvegarder les modifications ?")
+                            .arg(singleTrackView_->fileName()),
+                        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
+        box.setButtonText(QMessageBox::Save, tr("Sauver"));
+        box.setButtonText(QMessageBox::Discard, tr("Fermer sans sauver"));
+        box.setButtonText(QMessageBox::Cancel, tr("Annuler"));
+        const int choice = box.exec();
+        if (choice == QMessageBox::Cancel) {
+            return;
+        }
+        if (choice == QMessageBox::Save && !singleTrackView_->saveFile()) {
+            return;
+        }
+    }
+
+    if (currentFileIndex_ >= 0 && currentFileIndex_ < static_cast<int>(loadedFiles_.size())) {
+        loadedFiles_.erase(loadedFiles_.begin() + currentFileIndex_);
+    }
+    loadingFile_ = true;
+    singleTrackView_->setBuffer(yaee::AudioBuffer());
+    loadingFile_ = false;
+    if (loadedFiles_.empty()) {
+        currentFileIndex_ = -1;
+    } else {
+        currentFileIndex_ = std::min(currentFileIndex_, static_cast<int>(loadedFiles_.size()) - 1);
+        const auto& file = loadedFiles_[currentFileIndex_];
+        loadingFile_ = true;
+        singleTrackView_->setBuffer(file.buffer, file.name);
+        singleTrackView_->setVolumeEnvelope(file.volumeEnvelope);
+        loadingFile_ = false;
+    }
+    viewStartFrame_ = 0;
+    timelineZoom_ = 1.0;
+    refreshFileList();
+    updateTimelineView();
+    updateSaveActions();
+    statusBar()->showMessage(tr("Clip fermé."));
+}
+
 void DawWindow::addAudioTrack()
 {
     session_.addAudioTrack("Piste audio");
@@ -736,6 +791,7 @@ void DawWindow::applyLimiterPreset(float limitDb, float boostDb)
     monopisteLimiterSettings_.releaseMs = 100.0F;
     monopisteLimiterEnabled_ = true;
     if (singleTrackView_ != nullptr) {
+        singleTrackView_->pushEffectsHistory();
         singleTrackView_->setLimiter(monopisteLimiterSettings_, true);
     }
     QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
@@ -752,6 +808,7 @@ void DawWindow::disableLimiter()
 {
     monopisteLimiterEnabled_ = false;
     if (singleTrackView_ != nullptr) {
+        singleTrackView_->pushEffectsHistory();
         singleTrackView_->setLimiter(monopisteLimiterSettings_, false);
     }
     QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
@@ -767,6 +824,7 @@ void DawWindow::updateMonopisteVst()
     }
 #ifdef YAEE_HAS_VST3
     if (vst3Host_ != nullptr && vst3Host_->isLoaded()) {
+        monopisteVstActive_ = true;
         singleTrackView_->setVstProcessor([this](const yaee::AudioBuffer& input) {
             yaee::AudioBuffer output;
             std::string error;
@@ -778,6 +836,7 @@ void DawWindow::updateMonopisteVst()
         return;
     }
 #endif
+    monopisteVstActive_ = false;
     singleTrackView_->setVstProcessor(nullptr);
 }
 
@@ -871,6 +930,10 @@ void DawWindow::loadSettings()
 void DawWindow::updateSaveActions()
 {
     const bool singleTrack = viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_;
+    if (closeFileAction_ != nullptr) {
+        closeFileAction_->setEnabled(singleTrack && singleTrackView_ != nullptr
+                                     && singleTrackView_->hasBuffer());
+    }
     if (saveClipAction_ != nullptr) {
         saveClipAction_->setEnabled(singleTrack ? (singleTrackView_ != nullptr && singleTrackView_->hasBuffer())
                                                 : selectedClipId_ != 0);
@@ -1869,9 +1932,8 @@ void DawWindow::onSingleTrackContentChanged()
     }
     auto& file = loadedFiles_[currentFileIndex_];
     file.buffer = singleTrackView_->buffer();
-    file.waveform = yaee::computeAudioPeaks(file.buffer);
     file.volumeEnvelope = singleTrackView_->volumeEnvelope();
-    refreshFileList();
+    file.waveform.clear();
 }
 
 void DawWindow::onSingleTrackFileOpened(const QString& filePath)
@@ -1930,7 +1992,9 @@ void DawWindow::addCurrentFileToMix()
     clip.volumeEnvelope = file.volumeEnvelope.empty()
         ? yaee::makeVolumeEnvelope(file.buffer.frameCount(), 1.0F)
         : file.volumeEnvelope;
-    clip.waveform = file.waveform;
+    clip.waveform = file.waveform.empty()
+        ? yaee::computeAudioPeaks(file.buffer, std::min<std::size_t>(2048, file.buffer.frameCount()))
+        : file.waveform;
     if (session_.addClip(trackId, std::move(clip)) == 0) {
         QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter le fichier au mix."));
         return;
@@ -1954,6 +2018,7 @@ void DawWindow::openCompressorDialog()
     }
     compressorSettings_ = dialog.settings();
     compressorEnabled_ = dialog.enabled();
+    singleTrackView_->pushEffectsHistory();
     singleTrackView_->setCompressor(compressorSettings_, compressorEnabled_);
     statusBar()->showMessage(compressorEnabled_ ? tr("Compression activée (non destructive).")
                                                 : tr("Compression désactivée."));
@@ -1971,6 +2036,7 @@ void DawWindow::openEqualizerDialog()
     }
     graphicEq_ = dialog.equalizer();
     equalizerEnabled_ = dialog.enabled();
+    singleTrackView_->pushEffectsHistory();
     singleTrackView_->setGraphicEq(graphicEq_, equalizerEnabled_);
     statusBar()->showMessage(equalizerEnabled_ ? tr("Égaliseur activé (non destructif).")
                                                : tr("Égaliseur désactivé."));
@@ -1983,6 +2049,15 @@ void DawWindow::openVstDialog()
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QDialog::finished, this, [this] {
         refreshActivePluginsList();
+        const bool newActive =
+#ifdef YAEE_HAS_VST3
+            vst3Host_ != nullptr && vst3Host_->isLoaded();
+#else
+            false;
+#endif
+        if (newActive != monopisteVstActive_ && singleTrackView_ != nullptr) {
+            singleTrackView_->pushEffectsHistory();
+        }
         updateMonopisteVst();
     });
     dialog->show();

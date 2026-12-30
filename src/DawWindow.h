@@ -67,6 +67,7 @@ public:
 
 private:
     void importAudio();
+    void closeCurrentFile();
     void addAudioTrack();
     void addMidiTrack();
     void removeTrack(std::uint64_t trackId);
@@ -133,6 +134,7 @@ private:
     QVBoxLayout* tracksLayout_ = nullptr;
     std::vector<ClipLane*> lanes_;
     QAction* importAction_ = nullptr;
+    QAction* closeFileAction_ = nullptr;
     QAction* saveClipAction_ = nullptr;
     QAction* saveMixAction_ = nullptr;
     QAction* saveSelectionAction_ = nullptr;
@@ -157,6 +159,7 @@ private:
     bool limiterEnabled_ = false;
     yaee::HardLimiterSettings monopisteLimiterSettings_;
     bool monopisteLimiterEnabled_ = false;
+    bool monopisteVstActive_ = false;
     bool recording_ = false;
     std::size_t recordingStartFrame_ = 0;
     std::vector<yaee::AudioPeak> recordingPeaks_;
