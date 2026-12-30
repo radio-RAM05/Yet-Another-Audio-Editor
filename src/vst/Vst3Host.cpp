@@ -1,5 +1,6 @@
 #include "Vst3Host.h"
 
+#include "Vst3EditorView.h"
 #include "public.sdk/source/vst/hosting/eventlist.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
 #include "public.sdk/source/vst/hosting/module.h"
@@ -519,6 +520,19 @@ std::vector<Vst3ParameterInfo> Vst3Host::parameters() const
 {
     std::lock_guard<std::mutex> lock(impl_->mutex);
     return impl_->parameterInfos();
+}
+
+std::shared_ptr<Vst3EditorView> Vst3Host::createEditorView(std::string* error)
+{
+    std::lock_guard<std::mutex> lock(impl_->mutex);
+    if (error != nullptr) {
+        error->clear();
+    }
+    if (!impl_->controller) {
+        setError(error, "Chargez d’abord un plugin VST3 avec un contrôleur.");
+        return nullptr;
+    }
+    return std::make_shared<Vst3EditorView>(impl_->controller.get(), error);
 }
 
 bool Vst3Host::setParameter(std::uint32_t id, double normalizedValue, std::string* error)

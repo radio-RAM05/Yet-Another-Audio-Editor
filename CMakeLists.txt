@@ -67,6 +67,8 @@ if(YAEE_ENABLE_VST3)
         set(VST3_SDK_ROOT "${VST3_SDK_PATH}")
         set(YAEE_VST3_SOURCES
             src/vst/Vst3Host.cpp
+            src/vst/Vst3EditorView.cpp
+            src/vst/Vst3EditorView.h
             ${VST3_SDK_ROOT}/base/source/baseiids.cpp
             ${VST3_SDK_ROOT}/base/source/fbuffer.cpp
             ${VST3_SDK_ROOT}/base/source/fdebug.cpp

@@ -9,6 +9,8 @@
 
 namespace yaee {
 
+class Vst3EditorView;
+
 struct Vst3PluginInfo
 {
     std::string modulePath;
@@ -49,6 +51,7 @@ public:
     bool isLoaded() const;
     Vst3PluginInfo loadedPlugin() const;
     std::vector<Vst3ParameterInfo> parameters() const;
+    std::shared_ptr<Vst3EditorView> createEditorView(std::string* error = nullptr);
     bool setParameter(std::uint32_t id, double normalizedValue, std::string* error = nullptr);
     bool processAudio(const AudioBuffer& input, AudioBuffer& output, std::string* error = nullptr);
 
