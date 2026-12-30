@@ -76,6 +76,8 @@ public:
                   std::size_t newLengthFrames);
     bool addClipVolumePoint(std::uint64_t trackId, std::uint64_t clipId, std::size_t sourceFrame, float gain);
     bool setClipVolumePointGain(std::uint64_t trackId, std::uint64_t clipId, std::size_t pointIndex, float gain);
+    bool moveClipVolumePoint(std::uint64_t trackId, std::uint64_t clipId, std::size_t pointIndex,
+                             std::size_t sourceFrame, float gain);
     bool removeClip(std::uint64_t trackId, std::uint64_t clipId);
     bool removeNote(std::uint64_t trackId, std::uint64_t noteId);
 

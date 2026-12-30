@@ -118,6 +118,39 @@ void testClipEditing()
     expect(!session.trimClip(trackId, rightId, 0, 1), "Trimming before the source must be rejected.");
 }
 
+void testVolumePointMovement()
+{
+    Session session(48000);
+    const std::uint64_t trackId = session.addAudioTrack("Audio");
+    AudioClip clip;
+    clip.buffer = AudioBuffer(48000, 1, std::vector<float>(10, 0.0F));
+    clip.volumeEnvelope = yaee::makeVolumeEnvelope(clip.buffer.frameCount());
+    const std::uint64_t clipId = session.addClip(trackId, std::move(clip));
+
+    expect(session.addClipVolumePoint(trackId, clipId, 2, 0.25F), "The first volume point must be added.");
+    expect(session.addClipVolumePoint(trackId, clipId, 6, 0.5F), "The second volume point must be added.");
+    expect(session.moveClipVolumePoint(trackId, clipId, 1, 7, 0.75F), "A volume point must move horizontally.");
+
+    const auto& envelope = session.track(trackId)->clips.front().volumeEnvelope;
+    expect(envelope.size() == 4, "Moving a point must preserve the point count.");
+    expect(envelope[0].frame == 0 && envelope[1].frame == 6 && envelope[2].frame == 7
+               && envelope[3].frame == 10,
+           "Moved points must remain sorted by source frame.");
+    expect(envelope[2].gain == 0.75F, "Moving a point must preserve its new gain.");
+
+    expect(session.moveClipVolumePoint(trackId, clipId, 2, 1, 0.5F), "A point must be able to cross its neighbours.");
+    expect(envelope[1].frame == 1 && envelope[2].frame == 6, "Crossing a neighbour must reorder the envelope.");
+    expect(!session.moveClipVolumePoint(trackId, clipId, 1, 11, 0.5F),
+           "A point must not move beyond the source buffer.");
+    expect(!session.moveClipVolumePoint(trackId, clipId, 1, 2, -0.1F),
+           "A point must not receive a negative gain.");
+
+    expect(session.moveClipVolumePoint(trackId, clipId, 1, 6, 0.25F),
+           "Moving onto another point must be handled.");
+    expect(envelope.size() == 3 && envelope[1].frame == 6 && envelope[1].gain == 0.25F,
+           "Moving onto another point must merge the points.");
+}
+
 void testSessionParameters()
 {
     Session session;
@@ -164,6 +197,7 @@ int main()
         {"TracksClipsAndNotes", testTracksClipsAndNotes},
         {"MoveClipBetweenTracks", testMoveClipBetweenTracks},
         {"ClipEditing", testClipEditing},
+        {"VolumePointMovement", testVolumePointMovement},
         {"SessionParameters", testSessionParameters},
     };
 

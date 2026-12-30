@@ -40,7 +40,7 @@ signals:
     void clipDeleteRequested(quint64 trackId, quint64 clipId);
     void clipTrimmed(quint64 trackId, quint64 clipId, quint64 startFrame, quint64 lengthFrames);
     void clipVolumePointAdded(quint64 trackId, quint64 clipId, quint64 sourceFrame, float gain);
-    void clipVolumePointChanged(quint64 trackId, quint64 clipId, quint64 pointIndex, float gain);
+    void clipVolumePointChanged(quint64 trackId, quint64 clipId, quint64 pointIndex, quint64 sourceFrame, float gain);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -71,6 +71,7 @@ private:
     void paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& clip, const QRect& clipRect,
                              std::size_t displayStart, std::size_t sourceOffset, std::size_t length);
     std::size_t volumePointAt(const yaee::AudioClip& clip, const QPoint& position) const;
+    void updateVolumePointTooltip(const QPoint& position);
     std::uint64_t clipAt(std::size_t frame) const;
     const yaee::AudioClip* findClip(std::uint64_t clipId) const;
 
@@ -91,6 +92,7 @@ private:
     std::size_t trimLengthFrames_ = 0;
     bool volumeDragging_ = false;
     std::size_t volumePointIndex_ = 0;
+    std::size_t dragVolumeFrame_ = 0;
     float dragVolumeGain_ = 1.0F;
     bool selecting_ = false;
     std::size_t selectionAnchorFrame_ = 0;

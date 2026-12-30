@@ -262,6 +262,38 @@ bool Session::setClipVolumePointGain(std::uint64_t trackId, std::uint64_t clipId
     return true;
 }
 
+bool Session::moveClipVolumePoint(std::uint64_t trackId, std::uint64_t clipId, std::size_t pointIndex,
+                                  std::size_t sourceFrame, float gain)
+{
+    if (!std::isfinite(gain) || gain < 0.0F || gain > 1.0F) {
+        return false;
+    }
+    Track* target = track(trackId);
+    if (target == nullptr || target->type != TrackType::Audio) {
+        return false;
+    }
+    const auto clip = std::find_if(target->clips.begin(), target->clips.end(), [clipId](const AudioClip& item) {
+        return item.id == clipId;
+    });
+    if (clip == target->clips.end() || pointIndex >= clip->volumeEnvelope.size()
+        || sourceFrame > clip->buffer.frameCount()) {
+        return false;
+    }
+
+    auto& envelope = clip->volumeEnvelope;
+    envelope.erase(envelope.begin() + pointIndex);
+    const auto point = std::lower_bound(envelope.begin(), envelope.end(), sourceFrame,
+                                        [](const VolumePoint& item, std::size_t frame) {
+        return item.frame < frame;
+    });
+    if (point != envelope.end() && point->frame == sourceFrame) {
+        point->gain = gain;
+    } else {
+        envelope.insert(point, VolumePoint{sourceFrame, gain});
+    }
+    return true;
+}
+
 bool Session::removeClip(std::uint64_t trackId, std::uint64_t clipId)
 {
     Track* target = track(trackId);

@@ -10,6 +10,7 @@
 #include <QPaintEvent>
 #include <QPalette>
 #include <QSizePolicy>
+#include <QString>
 
 #include <algorithm>
 #include <cmath>
@@ -307,26 +308,29 @@ void ClipLane::paintVolumeEnvelope(QPainter& painter, const yaee::AudioClip& cli
         return;
     }
     const std::size_t sourceEnd = sourceOffset + length;
-    std::vector<yaee::VolumePoint> points;
+    std::vector<yaee::VolumePoint> previewEnvelope;
+    const std::vector<yaee::VolumePoint>* envelope = &clip.volumeEnvelope;
+    if (volumeDragging_ && clip.id == draggedClipId_ && volumePointIndex_ < clip.volumeEnvelope.size()) {
+        previewEnvelope = clip.volumeEnvelope;
+        previewEnvelope[volumePointIndex_].frame = dragVolumeFrame_;
+        previewEnvelope[volumePointIndex_].gain = dragVolumeGain_;
+        std::sort(previewEnvelope.begin(), previewEnvelope.end(), [](const yaee::VolumePoint& left,
+                                                                    const yaee::VolumePoint& right) {
+            return left.frame < right.frame;
+        });
+        envelope = &previewEnvelope;
+    }
     const auto gainAt = [&](std::size_t sourceFrame) {
-        if (volumeDragging_ && clip.id == draggedClipId_ && volumePointIndex_ < clip.volumeEnvelope.size()
-            && clip.volumeEnvelope[volumePointIndex_].frame == sourceFrame) {
-            return dragVolumeGain_;
-        }
-        return yaee::volumeGainAt(clip.volumeEnvelope, sourceFrame, clip.gain);
+        return yaee::volumeGainAt(*envelope, sourceFrame, clip.gain);
     };
 
+    std::vector<yaee::VolumePoint> points;
     points.push_back(yaee::VolumePoint{0, gainAt(sourceOffset)});
-    for (std::size_t index = 0; index < clip.volumeEnvelope.size(); ++index) {
-        const yaee::VolumePoint& point = clip.volumeEnvelope[index];
+    for (const yaee::VolumePoint& point : *envelope) {
         if (point.frame <= sourceOffset || point.frame >= sourceEnd) {
             continue;
         }
-        float gain = point.gain;
-        if (volumeDragging_ && clip.id == draggedClipId_ && index == volumePointIndex_) {
-            gain = dragVolumeGain_;
-        }
-        points.push_back(yaee::VolumePoint{point.frame - sourceOffset, gain});
+        points.push_back(yaee::VolumePoint{point.frame - sourceOffset, point.gain});
     }
     points.push_back(yaee::VolumePoint{length, gainAt(sourceEnd)});
 
@@ -371,6 +375,42 @@ std::size_t ClipLane::volumePointAt(const yaee::AudioClip& clip, const QPoint& p
     return std::numeric_limits<std::size_t>::max();
 }
 
+void ClipLane::updateVolumePointTooltip(const QPoint& position)
+{
+    if (track_ == nullptr || track_->type != yaee::TrackType::Audio) {
+        setToolTip(QString());
+        return;
+    }
+
+    const std::uint64_t clipId = volumeDragging_ ? draggedClipId_ : clipAt(frameAt(position.x()));
+    const yaee::AudioClip* clip = findClip(clipId);
+    if (clip == nullptr) {
+        setToolTip(QString());
+        return;
+    }
+
+    float gain = 0.0F;
+    if (volumeDragging_) {
+        if (volumePointIndex_ >= clip->volumeEnvelope.size()) {
+            setToolTip(QString());
+            return;
+        }
+        gain = dragVolumeGain_;
+    } else {
+        const std::size_t pointIndex = volumePointAt(*clip, position);
+        if (pointIndex == std::numeric_limits<std::size_t>::max()) {
+            setToolTip(QString());
+            return;
+        }
+        gain = clip->volumeEnvelope[pointIndex].gain;
+    }
+
+    const QString level = gain <= 0.0F
+        ? QStringLiteral("-∞")
+        : QString::number(20.0 * std::log10(static_cast<double>(gain)), 'f', 1);
+    setToolTip(tr("Niveau : %1 dB").arg(level));
+}
+
 void ClipLane::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() != Qt::LeftButton || track_ == nullptr || track_->type != yaee::TrackType::Audio) {
@@ -409,6 +449,7 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
         if (pointIndex != std::numeric_limits<std::size_t>::max()) {
             volumeDragging_ = true;
             volumePointIndex_ = pointIndex;
+            dragVolumeFrame_ = clip->volumeEnvelope[pointIndex].frame;
             dragVolumeGain_ = clip->volumeEnvelope[pointIndex].gain;
             draggedClipId_ = clipId;
             update();
@@ -454,6 +495,7 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
 
 void ClipLane::mouseMoveEvent(QMouseEvent* event)
 {
+    updateVolumePointTooltip(event->pos());
     if (selecting_) {
         const std::size_t currentFrame = frameAt(event->pos().x());
         selectionStartFrame_ = std::min(selectionAnchorFrame_, currentFrame);
@@ -475,6 +517,14 @@ void ClipLane::mouseMoveEvent(QMouseEvent* event)
             const float gain = static_cast<float>(clipRect.bottom() - event->pos().y())
                 / std::max(1, clipRect.height() - 1);
             dragVolumeGain_ = std::clamp(gain, 0.0F, 1.0F);
+            const std::size_t clipLength = yaee::audioClipLength(*clip);
+            const std::size_t minimumFrame = clip->sourceOffsetFrames;
+            const std::size_t maximumFrame = std::min(clip->buffer.frameCount(), minimumFrame + clipLength);
+            const std::size_t currentFrame = frameAt(event->pos().x());
+            const std::size_t relativeFrame = currentFrame > clip->startFrame
+                ? std::min(currentFrame - clip->startFrame, clipLength) : 0;
+            dragVolumeFrame_ = std::min(maximumFrame, minimumFrame + relativeFrame);
+            updateVolumePointTooltip(event->pos());
             update();
             event->accept();
             return;
@@ -542,11 +592,12 @@ void ClipLane::mouseReleaseEvent(QMouseEvent* event)
         const bool shouldMove = dragMoved_;
         const yaee::AudioClip* clip = findClip(draggedClipId_);
         const std::size_t pointIndex = volumePointIndex_;
+        const std::size_t sourceFrame = dragVolumeFrame_;
         const float gain = dragVolumeGain_;
         volumeDragging_ = false;
         dragMoved_ = false;
         if (clip != nullptr && shouldMove) {
-            emit clipVolumePointChanged(track_->id, draggedClipId_, pointIndex, gain);
+            emit clipVolumePointChanged(track_->id, draggedClipId_, pointIndex, sourceFrame, gain);
         }
         update();
         event->accept();

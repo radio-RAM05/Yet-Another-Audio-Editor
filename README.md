@@ -18,7 +18,7 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 - pistes audio et MIDI, clips audio et notes MIDI dans le modèle de session ;
 - import WAV/MP3 en arrière-plan avec forme d’onde mise en cache et résolution adaptative au zoom, sélection et déplacement des clips à la souris, y compris entre pistes audio ;
 - division et suppression des clips via le menu contextuel, la touche Suppr ou la touche S à la tête de lecture ;
-- rognage non destructif des bords et enveloppe de volume modifiable par clic sur la ligne, double-clic et glisser des points, appliquée à la lecture ;
+- rognage non destructif des bords et enveloppe de volume modifiable par clic sur la ligne, double-clic et glisser horizontal ou vertical des points, avec niveau en dB au survol, appliquée à la lecture ;
 - sauvegarde du clip, du mixage ou de la sélection audio (zone choisie avec Maj + glisser), avec raccourcis modifiables dans les réglages ;
 - contrôles de volume, panoramique, mute et solo par piste ;
 - sélection des périphériques d’entrée et de sortie audio dans les réglages de l’application ;

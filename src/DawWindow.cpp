@@ -934,8 +934,9 @@ void DawWindow::rebuildTracks()
             statusBar()->showMessage(tr("Point d’enveloppe ajouté. Double-clic pour en ajouter un autre."));
         });
         connect(lane, &ClipLane::clipVolumePointChanged, this, [this](quint64 trackId, quint64 clipId,
-                                                                      quint64 pointIndex, float gain) {
-            if (!session_.setClipVolumePointGain(trackId, clipId, static_cast<std::size_t>(pointIndex), gain)) {
+                                                                      quint64 pointIndex, quint64 sourceFrame, float gain) {
+            if (!session_.moveClipVolumePoint(trackId, clipId, static_cast<std::size_t>(pointIndex),
+                                              static_cast<std::size_t>(sourceFrame), gain)) {
                 statusBar()->showMessage(tr("Impossible de modifier ce point d’enveloppe."));
                 refreshClipLanes();
                 return;
