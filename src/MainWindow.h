@@ -1,10 +1,14 @@
 #pragma once
 
+#include "audio/Compressor.h"
 #include "audio/EditorEngine.h"
+#include "audio/GraphicEq.h"
+#include "audio/Limiter.h"
 
 #include <QWidget>
 #include <QString>
 
+#include <functional>
 #include <vector>
 
 class QAction;
@@ -23,6 +27,7 @@ public:
     void setBuffer(const yaee::AudioBuffer& buffer, const QString& name = QString());
     void applyBuffer(const yaee::AudioBuffer& buffer);
     const yaee::AudioBuffer& buffer() const;
+    yaee::AudioBuffer processedBuffer() const;
     yaee::AudioBuffer bufferWithEnvelope() const;
     bool hasBuffer() const;
     bool isDirty() const;
@@ -38,11 +43,17 @@ public:
     void setViewRange(std::size_t startFrame, std::size_t frameCount);
     QString fileName() const;
 
+    void setCompressor(const yaee::CompressorSettings& settings, bool enabled);
+    void setGraphicEq(const yaee::GraphicEq& equalizer, bool enabled);
+    void setLimiter(const yaee::LimiterSettings& settings, bool enabled);
+    void setVstProcessor(std::function<yaee::AudioBuffer(const yaee::AudioBuffer&)> processor);
+
 signals:
     void historyChanged();
     void contentChanged();
     void fileOpened(const QString& name);
     void limiterPresetSelected(float thresholdDb, float makeupGainDb);
+    void limiterDisabled();
     void compressorRequested();
     void equalizerRequested();
     void vstRequested();
@@ -68,4 +79,12 @@ private:
     std::vector<yaee::VolumePoint> volumeEnvelope_;
     QString fileName_ = QStringLiteral("Fichier monopiste");
     bool dirty_ = false;
+    yaee::CompressorSettings compressorSettings_;
+    bool compressorEnabled_ = false;
+    yaee::GraphicEq graphicEq_;
+    bool equalizerEnabled_ = false;
+    yaee::LimiterSettings limiterSettings_;
+    bool limiterEnabled_ = false;
+    std::function<yaee::AudioBuffer(const yaee::AudioBuffer&)> vstProcessor_;
+    yaee::AudioBuffer displayBuffer_;
 };

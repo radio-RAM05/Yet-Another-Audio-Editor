@@ -125,8 +125,8 @@ MainWindow::MainWindow(QWidget* parent)
     const LimiterPreset limiterPresets[] = {
         { "Limit -1 dB, gain 0 dB", -1.0F, 0.0F },
         { "Limit -3 dB, gain -2 dB", -3.0F, -2.0F },
-        { "Limit -2 dB, gain -1 dB", -2.0F, -1.0F },
-        { "Limit -2 dB, gain 0 dB", -2.0F, 0.0F },
+        { "Limit -3 dB, gain -1 dB", -3.0F, -1.0F },
+        { "Limit -3 dB, gain 0 dB", -3.0F, 0.0F },
     };
     for (const LimiterPreset& preset : limiterPresets) {
         QAction* presetAction = limiterMenu->addAction(tr(preset.label));
@@ -135,6 +135,12 @@ MainWindow::MainWindow(QWidget* parent)
             limiterMenu->hide();
         });
     }
+    limiterMenu->addSeparator();
+    QAction* disableLimiterAction = limiterMenu->addAction(tr("Désactiver le limiter"));
+    connect(disableLimiterAction, &QAction::triggered, this, [this, limiterMenu] {
+        emit limiterDisabled();
+        limiterMenu->hide();
+    });
     limiterHoverButton_ = new HoverPopupButton(limiterMenu, tr("Limiter"), this);
     limiterHoverButton_->setStyleSheet(darkStyle);
     toolBar_->addWidget(limiterHoverButton_);
@@ -209,19 +215,20 @@ const yaee::AudioBuffer& MainWindow::buffer() const
 
 yaee::AudioBuffer MainWindow::bufferWithEnvelope() const
 {
-    if (!hasBuffer()) {
+    const yaee::AudioBuffer source = processedBuffer();
+    if (source.isEmpty()) {
         return {};
     }
-    std::vector<float> samples = engine_.buffer().samples();
-    const std::size_t frames = engine_.buffer().frameCount();
-    const std::uint16_t channels = engine_.buffer().channels();
+    std::vector<float> samples = source.samples();
+    const std::size_t frames = source.frameCount();
+    const std::uint16_t channels = source.channels();
     for (std::size_t frame = 0; frame < frames; ++frame) {
         const float gain = yaee::volumeGainAt(volumeEnvelope_, frame, 1.0F);
         for (std::uint16_t channel = 0; channel < channels; ++channel) {
             samples[frame * channels + channel] *= gain;
         }
     }
-    return yaee::AudioBuffer(engine_.buffer().sampleRate(), channels, std::move(samples));
+    return yaee::AudioBuffer(source.sampleRate(), channels, std::move(samples));
 }
 
 bool MainWindow::hasBuffer() const
@@ -254,6 +261,56 @@ void MainWindow::setPlayheadFrame(std::size_t frame)
 void MainWindow::setViewRange(std::size_t startFrame, std::size_t frameCount)
 {
     waveform_->setViewRange(startFrame, frameCount);
+}
+
+void MainWindow::setCompressor(const yaee::CompressorSettings& settings, bool enabled)
+{
+    compressorSettings_ = settings;
+    compressorEnabled_ = enabled;
+    refresh();
+}
+
+void MainWindow::setGraphicEq(const yaee::GraphicEq& equalizer, bool enabled)
+{
+    graphicEq_ = equalizer;
+    equalizerEnabled_ = enabled;
+    refresh();
+}
+
+void MainWindow::setLimiter(const yaee::LimiterSettings& settings, bool enabled)
+{
+    limiterSettings_ = settings;
+    limiterEnabled_ = enabled;
+    refresh();
+}
+
+void MainWindow::setVstProcessor(std::function<yaee::AudioBuffer(const yaee::AudioBuffer&)> processor)
+{
+    vstProcessor_ = std::move(processor);
+    refresh();
+}
+
+yaee::AudioBuffer MainWindow::processedBuffer() const
+{
+    if (!engine_.hasBuffer()) {
+        return {};
+    }
+    yaee::AudioBuffer result = engine_.buffer();
+    if (compressorEnabled_) {
+        yaee::Compressor compressor(compressorSettings_);
+        result = compressor.process(result);
+    }
+    if (equalizerEnabled_) {
+        result = graphicEq_.process(result);
+    }
+    if (vstProcessor_) {
+        result = vstProcessor_(result);
+    }
+    if (limiterEnabled_) {
+        yaee::Limiter limiter(limiterSettings_);
+        result = limiter.process(result);
+    }
+    return result;
 }
 
 QString MainWindow::fileName() const
@@ -382,7 +439,8 @@ void MainWindow::fitVolumeEnvelope()
 void MainWindow::refresh()
 {
     fitVolumeEnvelope();
-    waveform_->setBuffer(engine_.hasBuffer() ? &engine_.buffer() : nullptr);
+    displayBuffer_ = processedBuffer();
+    waveform_->setBuffer(displayBuffer_.isEmpty() ? nullptr : &displayBuffer_);
     waveform_->setVolumeEnvelope(volumeEnvelope_);
     const auto selection = engine_.selection();
     waveform_->setSelection(selection.first, selection.second);

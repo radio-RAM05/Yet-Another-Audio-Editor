@@ -74,6 +74,8 @@ private:
     void openSettings();
     void openLimiter();
     void applyLimiterPreset(float thresholdDb, float makeupGainDb);
+    void disableLimiter();
+    void updateMonopisteVst();
     void splitSelectedClip();
     void deleteSelectedClip();
     void undo();
@@ -181,5 +183,7 @@ private:
     std::uint64_t nextFileId_ = 1;
     bool loadingFile_ = false;
     yaee::CompressorSettings compressorSettings_;
+    bool compressorEnabled_ = false;
     yaee::GraphicEq graphicEq_;
+    bool equalizerEnabled_ = false;
 };

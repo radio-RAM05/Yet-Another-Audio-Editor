@@ -23,13 +23,24 @@ WaveformWidget::WaveformWidget(QWidget* parent)
 
 void WaveformWidget::setBuffer(const yaee::AudioBuffer* buffer)
 {
+    const std::size_t newFrames = buffer != nullptr ? buffer->frameCount() : 0;
+    const bool sameLength = buffer_ != nullptr && newFrames > 0 && newFrames == buffer_->frameCount();
     buffer_ = buffer;
-    selectionStart_ = 0;
-    selectionEnd_ = 0;
     dragging_ = false;
     volumeDragging_ = false;
-    viewStartFrame_ = 0;
-    viewFrameCount_ = buffer != nullptr ? buffer->frameCount() : 0;
+    if (!sameLength) {
+        selectionStart_ = 0;
+        selectionEnd_ = 0;
+        viewStartFrame_ = 0;
+        viewFrameCount_ = newFrames;
+    } else {
+        selectionStart_ = std::min(selectionStart_, newFrames);
+        selectionEnd_ = std::min(selectionEnd_, newFrames);
+        if (viewFrameCount_ == 0 || viewFrameCount_ > newFrames) {
+            viewFrameCount_ = newFrames;
+        }
+        viewStartFrame_ = std::min(viewStartFrame_, newFrames - viewFrameCount_);
+    }
     peaksCache_.clear();
     peaksCacheStart_ = 0;
     peaksCacheCount_ = 0;
@@ -219,6 +230,13 @@ void WaveformWidget::paintEvent(QPaintEvent* event)
         }
         painter.drawLine(x, toY(maximum), x, toY(minimum));
     }
+
+    const float referenceGain = std::pow(10.0F, -3.0F / 20.0F);
+    painter.setPen(QPen(QColor(130, 130, 130, 180), 1, Qt::DashLine));
+    const int referenceTop = toY(referenceGain);
+    const int referenceBottom = toY(-referenceGain);
+    painter.drawLine(0, referenceTop, w, referenceTop);
+    painter.drawLine(0, referenceBottom, w, referenceBottom);
 
     if (!volumeEnvelope_.empty()) {
         const std::size_t viewEnd = viewStart + viewCount;

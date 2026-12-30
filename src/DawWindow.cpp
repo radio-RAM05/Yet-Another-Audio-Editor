@@ -228,6 +228,9 @@ DawWindow::DawWindow(QWidget* parent)
             [this](float thresholdDb, float makeupGainDb) {
                 applyLimiterPreset(thresholdDb, makeupGainDb);
             });
+    connect(singleTrackView_, &MainWindow::limiterDisabled, this, [this] {
+        disableLimiter();
+    });
     connect(singleTrackView_, &MainWindow::compressorRequested, this, [this] {
         openCompressorDialog();
     });
@@ -380,6 +383,10 @@ DawWindow::DawWindow(QWidget* parent)
     session_.clearHistory();
     rebuildTracks();
     loadSettings();
+    singleTrackView_->setLimiter(limiterSettings_, limiterEnabled_);
+    singleTrackView_->setCompressor(compressorSettings_, compressorEnabled_);
+    singleTrackView_->setGraphicEq(graphicEq_, equalizerEnabled_);
+    updateMonopisteVst();
     viewStack_->setCurrentWidget(singleTrackView_);
     viewModeAction_->setChecked(true);
     viewModeAction_->setText(tr("Vue multipiste"));
@@ -719,6 +726,9 @@ void DawWindow::openLimiter()
     }
     limiterSettings_ = dialog.settings();
     limiterEnabled_ = dialog.enabled();
+    if (singleTrackView_ != nullptr) {
+        singleTrackView_->setLimiter(limiterSettings_, limiterEnabled_);
+    }
     statusBar()->showMessage(tr("Réglages du limiter appliqués."));
 }
 
@@ -727,6 +737,9 @@ void DawWindow::applyLimiterPreset(float thresholdDb, float makeupGainDb)
     limiterSettings_.thresholdDb = thresholdDb;
     limiterSettings_.makeupGainDb = makeupGainDb;
     limiterEnabled_ = true;
+    if (singleTrackView_ != nullptr) {
+        singleTrackView_->setLimiter(limiterSettings_, true);
+    }
     QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
     settings.setValue(QStringLiteral("limiter/enabled"), true);
     settings.setValue(QStringLiteral("limiter/current/thresholdDb"), thresholdDb);
@@ -735,6 +748,39 @@ void DawWindow::applyLimiterPreset(float thresholdDb, float makeupGainDb)
     statusBar()->showMessage(tr("Limiter activé : seuil %1 dB, gain %2 dB")
                                  .arg(thresholdDb, 0, 'f', 1)
                                  .arg(makeupGainDb, 0, 'f', 1));
+}
+
+void DawWindow::disableLimiter()
+{
+    limiterEnabled_ = false;
+    if (singleTrackView_ != nullptr) {
+        singleTrackView_->setLimiter(limiterSettings_, false);
+    }
+    QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
+    settings.setValue(QStringLiteral("limiter/enabled"), false);
+    settings.sync();
+    statusBar()->showMessage(tr("Limiter désactivé."));
+}
+
+void DawWindow::updateMonopisteVst()
+{
+    if (singleTrackView_ == nullptr) {
+        return;
+    }
+#ifdef YAEE_HAS_VST3
+    if (vst3Host_ != nullptr && vst3Host_->isLoaded()) {
+        singleTrackView_->setVstProcessor([this](const yaee::AudioBuffer& input) {
+            yaee::AudioBuffer output;
+            std::string error;
+            if (!vst3Host_->processAudio(input, output, &error)) {
+                return input;
+            }
+            return output;
+        });
+        return;
+    }
+#endif
+    singleTrackView_->setVstProcessor(nullptr);
 }
 
 void DawWindow::openSettings()
@@ -1518,22 +1564,26 @@ void DawWindow::togglePlay()
     }
 
     std::string error;
+    if (!singleTrackMode) {
+        // En monopiste, bufferWithEnvelope() inclut déjà la chaîne d'effets
+        // non destructive (compression, EQ, VST, limiter).
 #ifdef YAEE_HAS_VST3
-    if (vst3Host_ != nullptr && vst3Host_->isLoaded()) {
-        for (yaee::PlaybackClip& clip : clips) {
-            yaee::AudioBuffer processed;
-            if (!vst3Host_->processAudio(clip.buffer, processed, &error)) {
-                QMessageBox::warning(this, tr("Erreur VST3"), QString::fromStdString(error));
-                return;
+        if (vst3Host_ != nullptr && vst3Host_->isLoaded()) {
+            for (yaee::PlaybackClip& clip : clips) {
+                yaee::AudioBuffer processed;
+                if (!vst3Host_->processAudio(clip.buffer, processed, &error)) {
+                    QMessageBox::warning(this, tr("Erreur VST3"), QString::fromStdString(error));
+                    return;
+                }
+                clip.buffer = std::move(processed);
             }
-            clip.buffer = std::move(processed);
         }
-    }
 #endif
-    if (limiterEnabled_) {
-        for (yaee::PlaybackClip& clip : clips) {
-            yaee::Limiter limiter(limiterSettings_);
-            clip.buffer = limiter.process(clip.buffer);
+        if (limiterEnabled_) {
+            for (yaee::PlaybackClip& clip : clips) {
+                yaee::Limiter limiter(limiterSettings_);
+                clip.buffer = limiter.process(clip.buffer);
+            }
         }
     }
 
@@ -1894,15 +1944,15 @@ void DawWindow::openCompressorDialog()
         QMessageBox::warning(this, tr("Compression"), tr("Chargez d’abord un fichier audio."));
         return;
     }
-    CompressionDialog dialog(compressorSettings_, this);
+    CompressionDialog dialog(compressorSettings_, compressorEnabled_, this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
     compressorSettings_ = dialog.settings();
-    yaee::Compressor compressor(compressorSettings_);
-    yaee::AudioBuffer processed = compressor.process(singleTrackView_->buffer());
-    singleTrackView_->applyBuffer(processed);
-    statusBar()->showMessage(tr("Compression appliquée."));
+    compressorEnabled_ = dialog.enabled();
+    singleTrackView_->setCompressor(compressorSettings_, compressorEnabled_);
+    statusBar()->showMessage(compressorEnabled_ ? tr("Compression activée (non destructive).")
+                                                : tr("Compression désactivée."));
 }
 
 void DawWindow::openEqualizerDialog()
@@ -1911,14 +1961,15 @@ void DawWindow::openEqualizerDialog()
         QMessageBox::warning(this, tr("Égaliseur"), tr("Chargez d’abord un fichier audio."));
         return;
     }
-    EqualizerDialog dialog(graphicEq_, this);
+    EqualizerDialog dialog(graphicEq_, equalizerEnabled_, this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
     graphicEq_ = dialog.equalizer();
-    yaee::AudioBuffer processed = graphicEq_.process(singleTrackView_->buffer());
-    singleTrackView_->applyBuffer(processed);
-    statusBar()->showMessage(tr("Égaliseur appliqué."));
+    equalizerEnabled_ = dialog.enabled();
+    singleTrackView_->setGraphicEq(graphicEq_, equalizerEnabled_);
+    statusBar()->showMessage(equalizerEnabled_ ? tr("Égaliseur activé (non destructif).")
+                                               : tr("Égaliseur désactivé."));
 }
 
 void DawWindow::openVstDialog()
@@ -1928,6 +1979,7 @@ void DawWindow::openVstDialog()
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QDialog::finished, this, [this] {
         refreshActivePluginsList();
+        updateMonopisteVst();
     });
     dialog->show();
 #else

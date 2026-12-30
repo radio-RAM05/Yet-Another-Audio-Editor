@@ -1,5 +1,6 @@
 #include "EffectDialogs.h"
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -7,11 +8,15 @@
 #include <QLabel>
 #include <QVBoxLayout>
 
-CompressionDialog::CompressionDialog(const yaee::CompressorSettings& settings, QWidget* parent)
+CompressionDialog::CompressionDialog(const yaee::CompressorSettings& settings, bool enabled,
+                                     QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Compression"));
     auto* layout = new QVBoxLayout(this);
+    enableCheckBox_ = new QCheckBox(tr("Activer la compression"), this);
+    enableCheckBox_->setChecked(enabled);
+    layout->addWidget(enableCheckBox_);
     auto* form = new QFormLayout;
 
     thresholdSpinBox_ = new QDoubleSpinBox(this);
@@ -67,11 +72,19 @@ yaee::CompressorSettings CompressionDialog::settings() const
     return value;
 }
 
-EqualizerDialog::EqualizerDialog(const yaee::GraphicEq& equalizer, QWidget* parent)
+bool CompressionDialog::enabled() const
+{
+    return enableCheckBox_->isChecked();
+}
+
+EqualizerDialog::EqualizerDialog(const yaee::GraphicEq& equalizer, bool enabled, QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle(tr("Equaliseur graphique 16 bandes"));
     auto* layout = new QVBoxLayout(this);
+    enableCheckBox_ = new QCheckBox(tr("Activer l'égalisation"), this);
+    enableCheckBox_->setChecked(enabled);
+    layout->addWidget(enableCheckBox_);
     auto* grid = new QGridLayout;
     for (std::size_t band = 0; band < yaee::GraphicEq::bandCount; ++band) {
         const int row = static_cast<int>(band % 8);
@@ -101,4 +114,9 @@ yaee::GraphicEq EqualizerDialog::equalizer() const
         value.setGain(band, static_cast<float>(bandSpinBoxes_[band]->value()));
     }
     return value;
+}
+
+bool EqualizerDialog::enabled() const
+{
+    return enableCheckBox_->isChecked();
 }

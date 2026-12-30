@@ -34,4 +34,6 @@ private:
     QWidget* popupContent_ = nullptr;
     QTimer* openTimer_ = nullptr;
     QTimer* closeTimer_ = nullptr;
+    bool hoverOnButton_ = false;
+    bool hoverOnPopup_ = false;
 };
