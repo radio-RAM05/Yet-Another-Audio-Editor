@@ -4,6 +4,7 @@
 
 #include <QMainWindow>
 #include <QPoint>
+#include <QString>
 
 #include <cstddef>
 #include <cstdint>
@@ -58,6 +59,15 @@ private:
     void initializeAudioDevices();
     void rebuildTracks();
     void refreshClipLanes();
+    void updateSelection(std::uint64_t trackId, std::uint64_t clipId, std::size_t startFrame,
+                         std::size_t endFrame);
+    void updateSaveActions();
+    void saveClip();
+    void saveMix();
+    void saveSelection();
+    void saveAudio(yaee::AudioBuffer buffer, const QString& suggestedName);
+    yaee::AudioBuffer renderClip(const yaee::AudioClip& clip) const;
+    yaee::AudioBuffer renderMix(std::size_t startFrame, std::size_t endFrame) const;
     void togglePlay();
     void toggleRecording();
     void stopPlayback();
@@ -79,6 +89,9 @@ private:
     QVBoxLayout* tracksLayout_ = nullptr;
     std::vector<ClipLane*> lanes_;
     QAction* importAction_ = nullptr;
+    QAction* saveClipAction_ = nullptr;
+    QAction* saveMixAction_ = nullptr;
+    QAction* saveSelectionAction_ = nullptr;
     QAction* playAction_ = nullptr;
     QAction* stopAction_ = nullptr;
     QAction* recordAction_ = nullptr;
@@ -104,4 +117,7 @@ private:
     bool playing_ = false;
     std::uint64_t selectedTrackId_ = 0;
     std::uint64_t selectedClipId_ = 0;
+    bool hasSelection_ = false;
+    std::size_t selectionStartFrame_ = 0;
+    std::size_t selectionEndFrame_ = 0;
 };

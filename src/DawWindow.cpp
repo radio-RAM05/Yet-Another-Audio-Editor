@@ -198,6 +198,18 @@ DawWindow::DawWindow(QWidget* parent)
     importAction_->setShortcut(QKeySequence::Open);
     connect(importAction_, &QAction::triggered, this, [this] { importAudio(); });
 
+    saveClipAction_ = fileMenu->addAction(tr("Sauver le clip..."));
+    saveClipAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+C")));
+    connect(saveClipAction_, &QAction::triggered, this, [this] { saveClip(); });
+
+    saveMixAction_ = fileMenu->addAction(tr("Sauver le mixage..."));
+    saveMixAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+M")));
+    connect(saveMixAction_, &QAction::triggered, this, [this] { saveMix(); });
+
+    saveSelectionAction_ = fileMenu->addAction(tr("Sauver la sélection..."));
+    saveSelectionAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Alt+S")));
+    connect(saveSelectionAction_, &QAction::triggered, this, [this] { saveSelection(); });
+
     QAction* addAudioAction = fileMenu->addAction(tr("Ajouter une &piste audio"));
     connect(addAudioAction, &QAction::triggered, this, [this] { addAudioTrack(); });
 
@@ -400,6 +412,9 @@ void DawWindow::openSettings()
 {
     std::vector<ShortcutBinding> bindings;
     bindings.push_back({tr("Importer audio"), importAction_});
+    bindings.push_back({tr("Sauver le clip"), saveClipAction_});
+    bindings.push_back({tr("Sauver le mixage"), saveMixAction_});
+    bindings.push_back({tr("Sauver la sélection"), saveSelectionAction_});
     bindings.push_back({tr("Lecture / Pause"), playAction_});
     bindings.push_back({tr("Arrêt"), stopAction_});
     bindings.push_back({tr("Enregistrer"), recordAction_});
@@ -434,6 +449,9 @@ void DawWindow::loadSettings()
 
     const std::vector<std::pair<QString, QAction*>> actions = {
         {tr("Importer audio"), importAction_},
+        {tr("Sauver le clip"), saveClipAction_},
+        {tr("Sauver le mixage"), saveMixAction_},
+        {tr("Sauver la sélection"), saveSelectionAction_},
         {tr("Lecture / Pause"), playAction_},
         {tr("Arrêt"), stopAction_},
         {tr("Enregistrer"), recordAction_},
@@ -449,6 +467,165 @@ void DawWindow::loadSettings()
             entry.second->setShortcut(QKeySequence::fromString(settings.value(key).toString()));
         }
     }
+}
+
+void DawWindow::updateSaveActions()
+{
+    if (saveClipAction_ != nullptr) {
+        saveClipAction_->setEnabled(selectedClipId_ != 0);
+    }
+    if (saveMixAction_ != nullptr) {
+        saveMixAction_->setEnabled(session_.contentDurationFrames() > 0);
+    }
+    if (saveSelectionAction_ != nullptr) {
+        saveSelectionAction_->setEnabled(hasSelection_);
+    }
+}
+
+yaee::AudioBuffer DawWindow::renderClip(const yaee::AudioClip& clip) const
+{
+    const std::size_t frames = yaee::audioClipLength(clip);
+    const std::uint16_t channels = clip.buffer.channels();
+    if (frames == 0 || channels == 0 || clip.buffer.sampleRate() == 0) {
+        return {};
+    }
+
+    std::vector<float> samples(frames * channels);
+    for (std::size_t frame = 0; frame < frames; ++frame) {
+        const std::size_t sourceFrame = clip.sourceOffsetFrames + frame;
+        if (sourceFrame >= clip.buffer.frameCount()) {
+            break;
+        }
+        const float gain = yaee::volumeGainAt(clip.volumeEnvelope, sourceFrame, clip.gain);
+        for (std::uint16_t channel = 0; channel < channels; ++channel) {
+            samples[frame * channels + channel] = std::clamp(
+                clip.buffer.sample(sourceFrame, channel) * gain, -1.0F, 1.0F);
+        }
+    }
+    return yaee::AudioBuffer(clip.buffer.sampleRate(), channels, std::move(samples));
+}
+
+yaee::AudioBuffer DawWindow::renderMix(std::size_t startFrame, std::size_t endFrame) const
+{
+    if (endFrame <= startFrame || session_.sampleRate() == 0) {
+        return {};
+    }
+    const std::size_t frames = endFrame - startFrame;
+    std::vector<float> mix(frames * 2U, 0.0F);
+    bool anySolo = false;
+    for (const yaee::Track& track : session_.tracks()) {
+        if (track.solo) {
+            anySolo = true;
+            break;
+        }
+    }
+
+    for (const yaee::Track& track : session_.tracks()) {
+        if (track.muted || (anySolo && !track.solo)) {
+            continue;
+        }
+        for (const yaee::AudioClip& clip : track.clips) {
+            const std::size_t clipLength = yaee::audioClipLength(clip);
+            const std::size_t clipEnd = clip.startFrame + clipLength;
+            const std::size_t intersectionStart = std::max(startFrame, clip.startFrame);
+            const std::size_t intersectionEnd = std::min(endFrame, clipEnd);
+            for (std::size_t current = intersectionStart; current < intersectionEnd; ++current) {
+                const std::size_t sourceFrame = clip.sourceOffsetFrames + (current - clip.startFrame);
+                if (sourceFrame >= clip.buffer.frameCount()) {
+                    continue;
+                }
+                float leftSample = 0.0F;
+                float rightSample = 0.0F;
+                if (clip.buffer.channels() == 1) {
+                    leftSample = clip.buffer.sample(sourceFrame, 0);
+                    rightSample = leftSample;
+                } else {
+                    leftSample = clip.buffer.sample(sourceFrame, 0);
+                    rightSample = clip.buffer.sample(sourceFrame, 1);
+                }
+                const float gain = yaee::volumeGainAt(clip.volumeEnvelope, sourceFrame, clip.gain)
+                    * track.volume;
+                const float leftPan = track.pan <= 0.0F ? 1.0F : 1.0F - track.pan;
+                const float rightPan = track.pan >= 0.0F ? 1.0F : 1.0F + track.pan;
+                const std::size_t outputFrame = current - startFrame;
+                mix[outputFrame * 2U] += leftSample * gain * leftPan;
+                mix[outputFrame * 2U + 1U] += rightSample * gain * rightPan;
+            }
+        }
+    }
+    for (float& sample : mix) {
+        sample = std::clamp(sample, -1.0F, 1.0F);
+    }
+    return yaee::AudioBuffer(session_.sampleRate(), 2, std::move(mix));
+}
+
+void DawWindow::saveAudio(yaee::AudioBuffer buffer, const QString& suggestedName)
+{
+    if (buffer.isEmpty()) {
+        QMessageBox::warning(this, tr("Sauvegarde"), tr("Il n’y a aucun audio à sauvegarder."));
+        return;
+    }
+
+    QString selectedFilter;
+    QString path = QFileDialog::getSaveFileName(this, tr("Sauver l’audio"), suggestedName,
+                                                tr("Fichiers WAV (*.wav);;Fichiers MP3 (*.mp3)"), &selectedFilter);
+    if (path.isEmpty()) {
+        return;
+    }
+    const bool wavExtension = path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive);
+    const bool mp3Extension = path.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive);
+    const bool mp3 = mp3Extension
+        || (!wavExtension && selectedFilter.contains(QStringLiteral("MP3"), Qt::CaseInsensitive));
+    if (!wavExtension && !mp3Extension) {
+        path += mp3 ? QStringLiteral(".mp3") : QStringLiteral(".wav");
+    }
+
+    yaee::EditorEngine engine;
+    engine.setBuffer(std::move(buffer));
+    std::string error;
+    const bool saved = mp3 ? engine.saveMp3(path.toStdString(), &error)
+                           : engine.saveWav(path.toStdString(), &error);
+    if (!saved) {
+        QMessageBox::warning(this, tr("Erreur"), QString::fromStdString(error));
+        return;
+    }
+    statusBar()->showMessage(tr("Audio sauvegardé : %1").arg(path));
+}
+
+void DawWindow::saveClip()
+{
+    const yaee::Track* track = session_.track(selectedTrackId_);
+    if (track == nullptr) {
+        return;
+    }
+    const auto clip = std::find_if(track->clips.begin(), track->clips.end(), [this](const yaee::AudioClip& item) {
+        return item.id == selectedClipId_;
+    });
+    if (clip == track->clips.end()) {
+        QMessageBox::warning(this, tr("Sauvegarde"), tr("Sélectionnez d’abord un clip."));
+        return;
+    }
+    saveAudio(renderClip(*clip), QString::fromStdString(clip->name));
+}
+
+void DawWindow::saveMix()
+{
+    const std::size_t duration = session_.contentDurationFrames();
+    if (duration == 0) {
+        QMessageBox::warning(this, tr("Sauvegarde"), tr("Il n’y a aucun mixage à sauvegarder."));
+        return;
+    }
+    saveAudio(renderMix(0, duration), tr("mixage"));
+}
+
+void DawWindow::saveSelection()
+{
+    if (!hasSelection_) {
+        QMessageBox::warning(this, tr("Sauvegarde"),
+                             tr("Sélectionnez une zone avec Maj + glisser de la souris."));
+        return;
+    }
+    saveAudio(renderMix(selectionStartFrame_, selectionEndFrame_), tr("selection"));
 }
 
 void DawWindow::rebuildTracks()
@@ -541,9 +718,15 @@ void DawWindow::rebuildTracks()
             selectedTrackId_ = trackId;
             selectedClipId_ = clipId;
             statusBar()->showMessage(clipId == 0 ? tr("Aucune sélection") : tr("Clip sélectionné"));
+            updateSaveActions();
         });
         connect(lane, &ClipLane::playheadRequested, this, [this](quint64 frame) {
             requestPlayhead(static_cast<std::size_t>(frame));
+        });
+        connect(lane, &ClipLane::selectionChanged, this, [this](quint64 trackId, quint64 clipId,
+                                                                 quint64 startFrame, quint64 endFrame) {
+            updateSelection(trackId, clipId, static_cast<std::size_t>(startFrame),
+                            static_cast<std::size_t>(endFrame));
         });
         connect(lane, &ClipLane::clipMoved, this, [this](quint64 sourceTrackId, quint64 clipId, quint64 startFrame) {
             const quint64 detectedTrackId = trackIdAtGlobalPosition(QCursor::pos());
@@ -643,6 +826,26 @@ void DawWindow::rebuildTracks()
     }
     tracksLayout_->addStretch();
     updateTimelineView();
+    updateSaveActions();
+}
+
+void DawWindow::updateSelection(std::uint64_t trackId, std::uint64_t clipId, std::size_t startFrame,
+                                std::size_t endFrame)
+{
+    selectedTrackId_ = trackId;
+    selectedClipId_ = clipId;
+    selectionStartFrame_ = std::min(startFrame, endFrame);
+    selectionEndFrame_ = std::max(startFrame, endFrame);
+    hasSelection_ = selectionEndFrame_ > selectionStartFrame_;
+    const std::vector<yaee::Track>& tracks = session_.tracks();
+    for (std::size_t index = 0; index < lanes_.size() && index < tracks.size(); ++index) {
+        if (tracks[index].id == trackId) {
+            lanes_[index]->setSelection(selectionStartFrame_, selectionEndFrame_);
+        } else {
+            lanes_[index]->setSelection(0, 0);
+        }
+    }
+    updateSaveActions();
 }
 
 void DawWindow::refreshClipLanes()
@@ -656,8 +859,14 @@ void DawWindow::refreshClipLanes()
         lanes_[index]->setFramesPerTick(framesPerTick());
         lanes_[index]->setPlayheadFrame(playheadFrame_);
         lanes_[index]->setSelectedClipId(tracks[index].id == selectedTrackId_ ? selectedClipId_ : 0);
+        if (tracks[index].id == selectedTrackId_ && hasSelection_) {
+            lanes_[index]->setSelection(selectionStartFrame_, selectionEndFrame_);
+        } else {
+            lanes_[index]->setSelection(0, 0);
+        }
     }
     updateTimelineView();
+    updateSaveActions();
 }
 
 std::uint64_t DawWindow::trackIdAtGlobalPosition(const QPoint& position) const

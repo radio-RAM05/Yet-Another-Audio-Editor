@@ -27,6 +27,7 @@ public:
     void setSelectedClipId(std::uint64_t clipId);
     void setDurationFrames(std::size_t frames);
     void setViewRange(std::size_t startFrame, std::size_t frames);
+    void setSelection(std::size_t startFrame, std::size_t endFrame);
     void setFramesPerTick(double framesPerTick);
     void setPlayheadFrame(std::size_t frame);
 
@@ -34,6 +35,7 @@ signals:
     void clipSelected(quint64 trackId, quint64 clipId);
     void clipMoved(quint64 trackId, quint64 clipId, quint64 startFrame);
     void playheadRequested(quint64 frame);
+    void selectionChanged(quint64 trackId, quint64 clipId, quint64 startFrame, quint64 endFrame);
     void clipSplitRequested(quint64 trackId, quint64 clipId, quint64 frame);
     void clipDeleteRequested(quint64 trackId, quint64 clipId);
     void clipTrimmed(quint64 trackId, quint64 clipId, quint64 startFrame, quint64 lengthFrames);
@@ -90,6 +92,10 @@ private:
     bool volumeDragging_ = false;
     std::size_t volumePointIndex_ = 0;
     float dragVolumeGain_ = 1.0F;
+    bool selecting_ = false;
+    std::size_t selectionAnchorFrame_ = 0;
+    std::size_t selectionStartFrame_ = 0;
+    std::size_t selectionEndFrame_ = 0;
 
     struct CachedWaveform
     {

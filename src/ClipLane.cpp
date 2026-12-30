@@ -32,8 +32,11 @@ ClipLane::ClipLane(QWidget* parent)
 
 void ClipLane::setTrack(const yaee::Track* track)
 {
-    if (track_ != track) {
+    const bool trackChanged = track_ != track;
+    if (trackChanged) {
         waveformCache_.clear();
+        selectionStartFrame_ = 0;
+        selectionEndFrame_ = 0;
     }
     track_ = track;
     selectedClipId_ = 0;
@@ -41,6 +44,7 @@ void ClipLane::setTrack(const yaee::Track* track)
     dragMoved_ = false;
     edgeDrag_ = EdgeDrag::None;
     volumeDragging_ = false;
+    selecting_ = false;
     draggedClipId_ = 0;
     update();
 }
@@ -60,6 +64,13 @@ void ClipLane::setViewRange(std::size_t startFrame, std::size_t frames)
 {
     viewStartFrame_ = startFrame;
     durationFrames_ = std::max<std::size_t>(1, frames);
+    update();
+}
+
+void ClipLane::setSelection(std::size_t startFrame, std::size_t endFrame)
+{
+    selectionStartFrame_ = std::min(startFrame, endFrame);
+    selectionEndFrame_ = std::max(startFrame, endFrame);
     update();
 }
 
@@ -108,6 +119,13 @@ void ClipLane::paintEvent(QPaintEvent* event)
             const QRect noteRect(startX, y - 2, std::max(2, endX - startX), 4);
             painter.fillRect(noteRect, QColor(180, 120, 220));
         }
+    }
+
+    if (selectionEndFrame_ > selectionStartFrame_) {
+        const int firstX = xForFrame(selectionStartFrame_);
+        const int lastX = xForFrame(selectionEndFrame_);
+        painter.fillRect(QRect(std::min(firstX, lastX), 0, std::max(1, std::abs(lastX - firstX)), height()),
+                         QColor(255, 255, 255, 45));
     }
 
     const int playheadX = xForFrame(playheadFrame_);
@@ -368,9 +386,22 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
     dragMoved_ = false;
     edgeDrag_ = EdgeDrag::None;
     volumeDragging_ = false;
+    selecting_ = false;
     draggedClipId_ = 0;
     dragOrigin_ = event->pos();
     emit clipSelected(track_->id, clipId);
+
+    if (clipId != 0 && (event->modifiers() & Qt::ShiftModifier)) {
+        selecting_ = true;
+        selectionAnchorFrame_ = frame;
+        selectionStartFrame_ = frame;
+        selectionEndFrame_ = frame;
+        draggedClipId_ = clipId;
+        emit selectionChanged(track_->id, clipId, frame, frame);
+        update();
+        event->accept();
+        return;
+    }
 
     if (clipId != 0) {
         const yaee::AudioClip* clip = findClip(clipId);
@@ -423,6 +454,16 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
 
 void ClipLane::mouseMoveEvent(QMouseEvent* event)
 {
+    if (selecting_) {
+        const std::size_t currentFrame = frameAt(event->pos().x());
+        selectionStartFrame_ = std::min(selectionAnchorFrame_, currentFrame);
+        selectionEndFrame_ = std::max(selectionAnchorFrame_, currentFrame);
+        emit selectionChanged(track_->id, draggedClipId_, selectionStartFrame_, selectionEndFrame_);
+        update();
+        event->accept();
+        return;
+    }
+
     if (dragging_ || edgeDrag_ != EdgeDrag::None || volumeDragging_) {
         dragMoved_ = dragMoved_ || event->pos() != dragOrigin_;
     }
@@ -483,6 +524,17 @@ void ClipLane::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event->button() != Qt::LeftButton) {
         QWidget::mouseReleaseEvent(event);
+        return;
+    }
+
+    if (selecting_) {
+        const std::size_t currentFrame = frameAt(event->pos().x());
+        selectionStartFrame_ = std::min(selectionAnchorFrame_, currentFrame);
+        selectionEndFrame_ = std::max(selectionAnchorFrame_, currentFrame);
+        selecting_ = false;
+        emit selectionChanged(track_->id, draggedClipId_, selectionStartFrame_, selectionEndFrame_);
+        update();
+        event->accept();
         return;
     }
 
