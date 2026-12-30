@@ -63,6 +63,8 @@ public:
 
     std::uint64_t addClip(std::uint64_t trackId, AudioClip clip);
     std::uint64_t addNote(std::uint64_t trackId, MidiNote note);
+    bool moveClip(std::uint64_t sourceTrackId, std::uint64_t clipId, std::uint64_t targetTrackId,
+                  std::size_t startFrame);
     bool removeClip(std::uint64_t trackId, std::uint64_t clipId);
     bool removeNote(std::uint64_t trackId, std::uint64_t noteId);
 

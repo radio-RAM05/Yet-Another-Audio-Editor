@@ -19,6 +19,7 @@
 #include <QCheckBox>
 #include <QColor>
 #include <QComboBox>
+#include <QCursor>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QIcon>
@@ -32,6 +33,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
+#include <QRect>
 #include <QScrollArea>
 #include <QSlider>
 #include <QSpinBox>
@@ -462,26 +464,66 @@ void DawWindow::rebuildTracks()
             selectedClipId_ = clipId;
             statusBar()->showMessage(clipId == 0 ? tr("Aucune sélection") : tr("Clip sélectionné"));
         });
-        connect(lane, &ClipLane::clipMoved, this, [this](quint64 trackId, quint64 clipId, quint64 startFrame) {
-            yaee::Track* track = session_.track(trackId);
-            if (track == nullptr) {
+        connect(lane, &ClipLane::clipMoved, this, [this](quint64 sourceTrackId, quint64 clipId, quint64 startFrame) {
+            const quint64 detectedTrackId = trackIdAtGlobalPosition(QCursor::pos());
+            const quint64 targetTrackId = detectedTrackId == 0 ? sourceTrackId : detectedTrackId;
+            const yaee::Track* targetTrack = session_.track(targetTrackId);
+            if (targetTrack == nullptr || targetTrack->type != yaee::TrackType::Audio) {
+                statusBar()->showMessage(tr("Déposez le clip sur une piste audio."));
                 return;
             }
-            for (yaee::AudioClip& clip : track->clips) {
-                if (clip.id == clipId) {
-                    clip.startFrame = static_cast<std::size_t>(startFrame);
-                    break;
-                }
+
+            const yaee::Track* sourceTrack = session_.track(sourceTrackId);
+            if (sourceTrack == nullptr) {
+                return;
             }
+            const auto sourceClip = std::find_if(sourceTrack->clips.begin(), sourceTrack->clips.end(),
+                                                  [clipId](const yaee::AudioClip& clip) {
+                return clip.id == clipId;
+            });
+            if (sourceClip == sourceTrack->clips.end()) {
+                return;
+            }
+            if (sourceTrackId == targetTrackId
+                && sourceClip->startFrame == static_cast<std::size_t>(startFrame)) {
+                return;
+            }
+            if (!session_.moveClip(sourceTrackId, clipId, targetTrackId,
+                                   static_cast<std::size_t>(startFrame))) {
+                statusBar()->showMessage(tr("Impossible de déplacer ce clip."));
+                return;
+            }
+
+            selectedTrackId_ = targetTrackId;
+            selectedClipId_ = clipId;
             const std::size_t duration = durationFrames();
             ruler_->setDurationFrames(duration);
-            for (ClipLane* lane : lanes_) {
-                lane->setDurationFrames(duration);
+            const std::vector<yaee::Track>& tracks = session_.tracks();
+            for (std::size_t index = 0; index < lanes_.size() && index < tracks.size(); ++index) {
+                lanes_[index]->setDurationFrames(duration);
+                lanes_[index]->setSelectedClipId(tracks[index].id == targetTrackId ? clipId : 0);
             }
-            statusBar()->showMessage(tr("Clip déplacé."));
+            statusBar()->showMessage(sourceTrackId == targetTrackId
+                ? tr("Clip déplacé.")
+                : tr("Clip déplacé vers une autre piste."));
         });
     }
     tracksLayout_->addStretch();
+}
+
+std::uint64_t DawWindow::trackIdAtGlobalPosition(const QPoint& position) const
+{
+    const std::vector<yaee::Track>& tracks = session_.tracks();
+    const std::size_t count = std::min(lanes_.size(), tracks.size());
+    for (std::size_t index = 0; index < count; ++index) {
+        QWidget* row = lanes_[index]->parentWidget();
+        QWidget* widget = row == nullptr ? lanes_[index] : row;
+        const QRect geometry(widget->mapToGlobal(QPoint(0, 0)), widget->size());
+        if (geometry.contains(position)) {
+            return tracks[index].id;
+        }
+    }
+    return 0;
 }
 
 void DawWindow::toggleRecording()

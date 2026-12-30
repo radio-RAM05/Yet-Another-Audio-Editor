@@ -3,6 +3,7 @@
 #include "daw/Session.h"
 
 #include <QtGlobal>
+#include <QPoint>
 #include <QWidget>
 
 #include <cstddef>
@@ -18,6 +19,7 @@ public:
     explicit ClipLane(QWidget* parent = nullptr);
 
     void setTrack(const yaee::Track* track);
+    void setSelectedClipId(std::uint64_t clipId);
     void setDurationFrames(std::size_t frames);
     void setFramesPerTick(double framesPerTick);
     void setPlayheadFrame(std::size_t frame);
@@ -47,5 +49,7 @@ private:
     std::uint64_t draggedClipId_ = 0;
     std::size_t dragOffsetFrames_ = 0;
     std::size_t dragStartFrame_ = 0;
+    QPoint dragOrigin_;
     bool dragging_ = false;
+    bool dragMoved_ = false;
 };

@@ -29,6 +29,13 @@ void ClipLane::setTrack(const yaee::Track* track)
     track_ = track;
     selectedClipId_ = 0;
     dragging_ = false;
+    dragMoved_ = false;
+    update();
+}
+
+void ClipLane::setSelectedClipId(std::uint64_t clipId)
+{
+    selectedClipId_ = clipId;
     update();
 }
 
@@ -143,6 +150,8 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
     const std::uint64_t clipId = clipAt(frame);
     selectedClipId_ = clipId;
     dragging_ = false;
+    dragMoved_ = false;
+    dragOrigin_ = event->pos();
     if (clipId != 0) {
         const yaee::AudioClip* clip = findClip(clipId);
         dragOffsetFrames_ = frame > clip->startFrame ? frame - clip->startFrame : 0;
@@ -158,6 +167,7 @@ void ClipLane::mousePressEvent(QMouseEvent* event)
 void ClipLane::mouseMoveEvent(QMouseEvent* event)
 {
     if (dragging_) {
+        dragMoved_ = dragMoved_ || event->pos() != dragOrigin_;
         const std::size_t frame = frameAt(event->pos().x());
         dragStartFrame_ = frame > dragOffsetFrames_ ? frame - dragOffsetFrames_ : 0;
         update();
@@ -170,9 +180,11 @@ void ClipLane::mouseMoveEvent(QMouseEvent* event)
 void ClipLane::mouseReleaseEvent(QMouseEvent* event)
 {
     if (dragging_ && event->button() == Qt::LeftButton) {
+        const bool shouldMove = dragMoved_;
         dragging_ = false;
+        dragMoved_ = false;
         const yaee::AudioClip* clip = findClip(draggedClipId_);
-        if (clip != nullptr && dragStartFrame_ != clip->startFrame) {
+        if (clip != nullptr && shouldMove) {
             emit clipMoved(track_->id, draggedClipId_, dragStartFrame_);
         }
         update();

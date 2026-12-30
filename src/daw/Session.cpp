@@ -101,6 +101,34 @@ std::uint64_t Session::addNote(std::uint64_t trackId, MidiNote note)
     return target->notes.back().id;
 }
 
+bool Session::moveClip(std::uint64_t sourceTrackId, std::uint64_t clipId, std::uint64_t targetTrackId,
+                       std::size_t startFrame)
+{
+    Track* source = track(sourceTrackId);
+    Track* target = track(targetTrackId);
+    if (source == nullptr || target == nullptr || source->type != TrackType::Audio
+        || target->type != TrackType::Audio) {
+        return false;
+    }
+
+    const auto clip = std::find_if(source->clips.begin(), source->clips.end(), [clipId](const AudioClip& item) {
+        return item.id == clipId;
+    });
+    if (clip == source->clips.end()) {
+        return false;
+    }
+    if (sourceTrackId == targetTrackId) {
+        clip->startFrame = startFrame;
+        return true;
+    }
+
+    AudioClip moved = std::move(*clip);
+    source->clips.erase(clip);
+    moved.startFrame = startFrame;
+    target->clips.push_back(std::move(moved));
+    return true;
+}
+
 bool Session::removeClip(std::uint64_t trackId, std::uint64_t clipId)
 {
     Track* target = track(trackId);

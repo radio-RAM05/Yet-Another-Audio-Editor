@@ -53,6 +53,35 @@ void testTracksClipsAndNotes()
     expect(session.track(midiTrack) == nullptr, "The removed track must not be found.");
 }
 
+void testMoveClipBetweenTracks()
+{
+    Session session(48000);
+    const std::uint64_t firstTrack = session.addAudioTrack("Audio 1");
+    const std::uint64_t secondTrack = session.addAudioTrack("Audio 2");
+    const std::uint64_t midiTrack = session.addMidiTrack("MIDI");
+
+    AudioClip clip;
+    clip.name = "Intro";
+    clip.startFrame = 10;
+    clip.buffer = AudioBuffer(48000, 1, std::vector<float>(100, 0.0F));
+    const std::uint64_t clipId = session.addClip(firstTrack, clip);
+
+    expect(session.moveClip(firstTrack, clipId, secondTrack, 25), "The clip must move between audio tracks.");
+    expect(session.track(firstTrack)->clips.empty(), "The source track must not retain the moved clip.");
+    expect(session.track(secondTrack)->clips.size() == 1, "The target track must contain the moved clip.");
+    const AudioClip& moved = session.track(secondTrack)->clips.front();
+    expect(moved.id == clipId, "Moving a clip must preserve its identifier.");
+    expect(moved.startFrame == 25, "Moving a clip must update its start frame.");
+    expect(moved.buffer.frameCount() == 100, "Moving a clip must preserve its audio buffer.");
+    expect(session.contentDurationFrames() == 125, "The session duration must follow the moved clip.");
+
+    expect(!session.moveClip(secondTrack, clipId, midiTrack, 0), "Audio clips must not move to MIDI tracks.");
+    expect(session.track(secondTrack)->clips.size() == 1, "A rejected move must preserve the clip.");
+    expect(session.moveClip(secondTrack, clipId, secondTrack, 40), "A clip must move within its track.");
+    expect(session.track(secondTrack)->clips.front().startFrame == 40, "The same-track start frame must be updated.");
+    expect(!session.moveClip(firstTrack, clipId, secondTrack, 0), "A missing source clip must be rejected.");
+}
+
 void testSessionParameters()
 {
     Session session;
@@ -97,6 +126,7 @@ int main()
 {
     const std::vector<std::pair<std::string, void (*)()>> tests = {
         {"TracksClipsAndNotes", testTracksClipsAndNotes},
+        {"MoveClipBetweenTracks", testMoveClipBetweenTracks},
         {"SessionParameters", testSessionParameters},
     };
 

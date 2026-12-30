@@ -3,6 +3,7 @@
 #include "daw/Session.h"
 
 #include <QMainWindow>
+#include <QPoint>
 
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,7 @@ private:
     void advancePlayhead();
     void refreshPlayhead();
     void updateVuMeter();
+    std::uint64_t trackIdAtGlobalPosition(const QPoint& position) const;
     std::size_t durationFrames() const;
     double framesPerTick() const;
 
