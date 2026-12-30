@@ -26,6 +26,20 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 
 L’enregistrement audio temps réel est disponible via PortAudio : sélectionnez une entrée, cliquez sur **Enregistrer**, puis arrêtez pour créer un clip. L’édition MIDI interactive reste à venir. L’ancien éditeur mono-piste reste accessible depuis le menu **Édition → Ouvrir l’éditeur audio...**.
 
+## Plugins VST3 (optionnel)
+
+Le support VST3 utilise le SDK Steinberg officiel, sous licence MIT, qui doit être téléchargé et extracté localement ; il n’est pas inclus dans ce dépôt. Seuls les plugins de confiance doivent être chargés, car ce sont du code natif tiers.
+
+Configurez le chemin du SDK lors de la configuration CMake :
+
+```sh
+cmake -S . -B build -DYAEE_ENABLE_VST3=ON -DVST3_SDK_PATH=/chemin/vers/vst3sdk
+```
+
+Sous MSYS2, utilisez un chemin Windows sur une seule ligne, par exemple `-DVST3_SDK_PATH=C:/Users/User/Documents/vst3sdk`.
+
+Le menu **Plugins → Plugins VST3...** permet de scanner les dossiers standards ou un dossier choisi, de charger ou décharger un plugin et de modifier ses paramètres. Le traitement hors ligne actuel prend en charge les effets VST3 mono ou stéréo avec une entrée audio et une sortie audio ; l’effet chargé est appliqué aux clips au démarrage de la lecture. Les configurations de bus plus complexes et les plugins VST2 ne sont pas pris en charge pour le moment.
+
 ## Compilation et tests
 
 Prérequis : CMake 3.16 ou supérieur et compilateur C++17. Qt 6 ou Qt 5 est nécessaire uniquement pour l’interface graphique. Pour MP3, installez les en-têtes et bibliothèques de libmpg123 et libmp3lame, par exemple `libmpg123-dev` et `libmp3lame-dev` sous Debian/Ubuntu. Pour la sélection des périphériques audio, installez PortAudio, par exemple `portaudio19-dev` sous Debian/Ubuntu ou `mingw-w64-ucrt-x86_64-portaudio` sous MSYS2.

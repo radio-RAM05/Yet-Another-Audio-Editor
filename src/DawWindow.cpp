@@ -9,6 +9,11 @@
 #include "audio/PlaybackEngine.h"
 #include "audio/RecordEngine.h"
 
+#ifdef YAEE_HAS_VST3
+#include "Vst3PluginDialog.h"
+#include "vst/Vst3Host.h"
+#endif
+
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -79,6 +84,9 @@ DawWindow::DawWindow(QWidget* parent)
 {
     setWindowTitle(QStringLiteral("Yet Another Audio Editor — DAW"));
     resize(1200, 700);
+#ifdef YAEE_HAS_VST3
+    vst3Host_ = new yaee::Vst3Host();
+#endif
     setPalette(dawPalette());
     QApplication::setPalette(dawPalette());
 
@@ -190,6 +198,19 @@ DawWindow::DawWindow(QWidget* parent)
     QAction* legacyEditorAction = editMenu->addAction(tr("Ouvrir l’&éditeur audio..."));
     connect(legacyEditorAction, &QAction::triggered, this, [this] { openLegacyEditor(); });
 
+    QMenu* pluginsMenu = menuBar()->addMenu(tr("&Plugins"));
+    QAction* vst3Action = pluginsMenu->addAction(tr("Plugins &VST3..."));
+#ifdef YAEE_HAS_VST3
+    connect(vst3Action, &QAction::triggered, this, [this] {
+        auto* dialog = new Vst3PluginDialog(vst3Host_, this);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->show();
+    });
+#else
+    vst3Action->setEnabled(false);
+    vst3Action->setToolTip(tr("Configurez YAEE_ENABLE_VST3 et VST3_SDK_PATH pour activer VST3."));
+#endif
+
     const QString menuStyle = QStringLiteral(
         "QMenuBar { background-color: #232323; color: #e6e6e6; }"
         "QMenuBar::item { background-color: #232323; color: #e6e6e6; }"
@@ -201,6 +222,7 @@ DawWindow::DawWindow(QWidget* parent)
     menuBar()->setPalette(dawPalette());
     fileMenu->setPalette(dawPalette());
     editMenu->setPalette(dawPalette());
+    pluginsMenu->setPalette(dawPalette());
 
     session_.addAudioTrack(QStringLiteral("Piste 1").toStdString());
     session_.addAudioTrack(QStringLiteral("Piste 2").toStdString());
@@ -213,6 +235,9 @@ DawWindow::~DawWindow()
 #ifdef YAEE_HAS_PORTAUDIO
     delete playbackEngine_;
     delete recordEngine_;
+#endif
+#ifdef YAEE_HAS_VST3
+    delete vst3Host_;
 #endif
 }
 
@@ -592,8 +617,21 @@ void DawWindow::togglePlay()
         }
     }
 
-    playbackEngine_ = new yaee::PlaybackEngine();
     std::string error;
+#ifdef YAEE_HAS_VST3
+    if (vst3Host_ != nullptr && vst3Host_->isLoaded()) {
+        for (yaee::PlaybackClip& clip : clips) {
+            yaee::AudioBuffer processed;
+            if (!vst3Host_->processAudio(clip.buffer, processed, &error)) {
+                QMessageBox::warning(this, tr("Erreur VST3"), QString::fromStdString(error));
+                return;
+            }
+            clip.buffer = std::move(processed);
+        }
+    }
+#endif
+
+    playbackEngine_ = new yaee::PlaybackEngine();
     if (!playbackEngine_->start(outputDeviceIndex_, session_.sampleRate(), std::move(clips),
                                 playheadFrame_, durationFrames(), loopCheckBox_->isChecked(), &error)) {
         delete playbackEngine_;

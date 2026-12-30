@@ -19,6 +19,7 @@ class QVBoxLayout;
 namespace yaee {
 class RecordEngine;
 class PlaybackEngine;
+class Vst3Host;
 }
 class TimelineRuler;
 class VuMeterWidget;
@@ -59,6 +60,7 @@ private:
     QPushButton* recordButton_ = nullptr;
     yaee::RecordEngine* recordEngine_ = nullptr;
     yaee::PlaybackEngine* playbackEngine_ = nullptr;
+    yaee::Vst3Host* vst3Host_ = nullptr;
     bool recording_ = false;
     std::size_t recordingStartFrame_ = 0;
     QCheckBox* loopCheckBox_ = nullptr;
