@@ -23,9 +23,11 @@ L’encodage MP3 utilise un débit de 192 kbps. Le support MP3 est optionnel à 
 - contrôles de volume, panoramique, mute et solo par piste ;
 - sélection des périphériques d’entrée et de sortie audio dans les réglages de l’application ;
 - enregistrement audio depuis l’entrée sélectionnée et création d’un clip ;
-- transport en bas de l’interface avec icônes et VU-mètre vertical à droite ;
+- transport en bas de l’interface avec icônes, compteur de temps centré et VU-mètre vertical à droite ;
+- barre d’outils audio avec icônes et infobulles pour importer, diviser, supprimer, exporter et ouvrir les réglages ;
+- limiter avec seuil, ratio, attack, release et gain de makeup, préréglages modifiables et sauvegardables ;
 - lecture audio multitrack via PortAudio avec mixage volume, panoramique, mute et solo ;
-- signature rythmique, boucle et déplacement de la tête de lecture.
+- boucle et déplacement de la tête de lecture.
 - zoom de la timeline avec la molette dans la règle et déplacement de la tête de lecture au clic sur un clip ;
 - réglages de l’application pour modifier les raccourcis clavier et choisir les périphériques audio ;
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "daw/Session.h"
+#include "audio/Limiter.h"
 
 #include <QMainWindow>
 #include <QPoint>
@@ -15,8 +16,8 @@
 class ClipLane;
 class QAction;
 class QCheckBox;
+class QLabel;
 class QPushButton;
-class QSpinBox;
 class QTimer;
 class QVBoxLayout;
 
@@ -55,6 +56,9 @@ private:
     void removeTrack(std::uint64_t trackId);
     void openLegacyEditor();
     void openSettings();
+    void openLimiter();
+    void splitSelectedClip();
+    void deleteSelectedClip();
     void loadSettings();
     void initializeAudioDevices();
     void rebuildTracks();
@@ -77,6 +81,7 @@ private:
     std::size_t currentViewDuration() const;
     void zoomTimeline(int delta, std::uint64_t anchorFrame);
     void requestPlayhead(std::size_t frame);
+    void updateTimeCounter();
     void updateVuMeter();
     std::uint64_t trackIdAtGlobalPosition(const QPoint& position) const;
     std::size_t durationFrames() const;
@@ -92,6 +97,9 @@ private:
     QAction* saveClipAction_ = nullptr;
     QAction* saveMixAction_ = nullptr;
     QAction* saveSelectionAction_ = nullptr;
+    QAction* limiterAction_ = nullptr;
+    QAction* splitClipAction_ = nullptr;
+    QAction* deleteClipAction_ = nullptr;
     QAction* playAction_ = nullptr;
     QAction* stopAction_ = nullptr;
     QAction* recordAction_ = nullptr;
@@ -104,11 +112,12 @@ private:
     yaee::RecordEngine* recordEngine_ = nullptr;
     yaee::PlaybackEngine* playbackEngine_ = nullptr;
     std::shared_ptr<yaee::Vst3Host> vst3Host_;
+    yaee::LimiterSettings limiterSettings_;
+    bool limiterEnabled_ = false;
     bool recording_ = false;
     std::size_t recordingStartFrame_ = 0;
     QCheckBox* loopCheckBox_ = nullptr;
-    QSpinBox* numeratorSpinBox_ = nullptr;
-    QSpinBox* denominatorSpinBox_ = nullptr;
+    QLabel* timeCounter_ = nullptr;
     int inputDeviceIndex_ = -1;
     int outputDeviceIndex_ = -1;
     std::size_t playheadFrame_ = 0;

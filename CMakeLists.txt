@@ -159,6 +159,8 @@ if(YAEE_BUILD_GUI)
             src/AppSettingsDialog.h
             src/DawWindow.cpp
             src/DawWindow.h
+            src/LimiterDialog.cpp
+            src/LimiterDialog.h
             src/ClipLane.cpp
             src/ClipLane.h
             src/MainWindow.cpp

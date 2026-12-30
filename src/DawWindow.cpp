@@ -2,6 +2,7 @@
 
 #include "AppSettingsDialog.h"
 #include "ClipLane.h"
+#include "LimiterDialog.h"
 #include "MainWindow.h"
 #include "TimelineRuler.h"
 #include "VuMeterWidget.h"
@@ -23,6 +24,7 @@
 #include <QCursor>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFont>
 #include <QFutureWatcher>
 #include <QIcon>
 #include <QKeySequence>
@@ -39,10 +41,10 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QSlider>
-#include <QSpinBox>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTimer>
+#include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
 #include <QtConcurrent/QtConcurrentRun>
@@ -140,24 +142,44 @@ DawWindow::DawWindow(QWidget* parent)
     connect(recordAction_, &QAction::triggered, this, [this] { toggleRecording(); });
     addAction(recordAction_);
 
+    splitClipAction_ = new QAction(tr("Diviser le clip"), this);
+    splitClipAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogNewFolder));
+    splitClipAction_->setToolTip(tr("Diviser le clip sélectionné à la tête de lecture"));
+    splitClipAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+S")));
+    connect(splitClipAction_, &QAction::triggered, this, [this] { splitSelectedClip(); });
+    addAction(splitClipAction_);
+
+    deleteClipAction_ = new QAction(tr("Supprimer le clip"), this);
+    deleteClipAction_->setIcon(style()->standardIcon(QStyle::SP_DialogCancelButton));
+    deleteClipAction_->setToolTip(tr("Supprimer le clip sélectionné"));
+    deleteClipAction_->setShortcut(QKeySequence::Delete);
+    connect(deleteClipAction_, &QAction::triggered, this, [this] { deleteSelectedClip(); });
+    addAction(deleteClipAction_);
+
+    limiterAction_ = new QAction(tr("Limiter..."), this);
+    limiterAction_->setIcon(style()->standardIcon(QStyle::SP_DialogApplyButton));
+    limiterAction_->setToolTip(tr("Régler le limiter et ses préréglages"));
+    limiterAction_->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+L")));
+    connect(limiterAction_, &QAction::triggered, this, [this] { openLimiter(); });
+    addAction(limiterAction_);
+
     loopCheckBox_ = new QCheckBox(tr("Boucle"), central);
     transportLayout->addWidget(loopCheckBox_);
 
-    numeratorSpinBox_ = new QSpinBox(central);
-    numeratorSpinBox_->setRange(1, 16);
-    numeratorSpinBox_->setValue(session_.timeSignatureNumerator());
-    denominatorSpinBox_ = new QSpinBox(central);
-    denominatorSpinBox_->setRange(1, 16);
-    denominatorSpinBox_->setValue(session_.timeSignatureDenominator());
-    const auto updateTimeSignature = [this] {
-        session_.setTimeSignature(numeratorSpinBox_->value(), denominatorSpinBox_->value());
-    };
-    connect(numeratorSpinBox_, QOverload<int>::of(&QSpinBox::valueChanged), this, updateTimeSignature);
-    connect(denominatorSpinBox_, QOverload<int>::of(&QSpinBox::valueChanged), this, updateTimeSignature);
-    transportLayout->addWidget(numeratorSpinBox_);
-    transportLayout->addWidget(new QLabel(QStringLiteral("/"), central));
-    transportLayout->addWidget(denominatorSpinBox_);
-    transportLayout->addStretch();
+    const int transportControlsWidth = transportLayout->sizeHint().width();
+    transportLayout->addStretch(1);
+    timeCounter_ = new QLabel(QStringLiteral("00:00.000"), central);
+    QFont counterFont = timeCounter_->font();
+    counterFont.setPointSize(20);
+    counterFont.setBold(true);
+    timeCounter_->setFont(counterFont);
+    timeCounter_->setAlignment(Qt::AlignCenter);
+    timeCounter_->setMinimumWidth(220);
+    transportLayout->addWidget(timeCounter_, 0, Qt::AlignCenter);
+    transportLayout->addStretch(1);
+    auto* counterRightSpacer = new QWidget(central);
+    counterRightSpacer->setFixedWidth(transportControlsWidth);
+    transportLayout->addWidget(counterRightSpacer);
 
     initializeAudioDevices();
 
@@ -241,6 +263,32 @@ DawWindow::DawWindow(QWidget* parent)
     vst3Action->setEnabled(false);
     vst3Action->setToolTip(tr("Configurez YAEE_ENABLE_VST3 et VST3_SDK_PATH pour activer VST3."));
 #endif
+
+    importAction_->setIcon(style()->standardIcon(QStyle::SP_DialogOpenButton));
+    importAction_->setToolTip(tr("Importer un fichier audio"));
+    saveClipAction_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
+    saveClipAction_->setToolTip(tr("Sauver le clip sélectionné"));
+    saveMixAction_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
+    saveMixAction_->setToolTip(tr("Sauver le mixage complet"));
+    saveSelectionAction_->setIcon(style()->standardIcon(QStyle::SP_DialogSaveButton));
+    saveSelectionAction_->setToolTip(tr("Sauver la zone sélectionnée"));
+    settingsAction_->setIcon(style()->standardIcon(QStyle::SP_FileDialogDetailedView));
+    settingsAction_->setToolTip(tr("Ouvrir les réglages de l’application"));
+
+    auto* editToolBar = addToolBar(tr("Outils audio"));
+    editToolBar->setObjectName(QStringLiteral("audioToolsToolBar"));
+    editToolBar->setMovable(false);
+    editToolBar->setIconSize(QSize(20, 20));
+    editToolBar->addAction(importAction_);
+    editToolBar->addAction(splitClipAction_);
+    editToolBar->addAction(deleteClipAction_);
+    editToolBar->addSeparator();
+    editToolBar->addAction(saveClipAction_);
+    editToolBar->addAction(saveMixAction_);
+    editToolBar->addAction(saveSelectionAction_);
+    editToolBar->addSeparator();
+    editToolBar->addAction(limiterAction_);
+    editToolBar->addAction(settingsAction_);
 
     const QString menuStyle = QStringLiteral(
         "QMenuBar { background-color: #232323; color: #e6e6e6; }"
@@ -389,6 +437,38 @@ void DawWindow::addMidiTrack()
     rebuildTracks();
 }
 
+void DawWindow::splitSelectedClip()
+{
+    yaee::Track* track = session_.track(selectedTrackId_);
+    if (track == nullptr) {
+        return;
+    }
+    const auto clip = std::find_if(track->clips.begin(), track->clips.end(), [this](const yaee::AudioClip& item) {
+        return item.id == selectedClipId_;
+    });
+    if (clip == track->clips.end()
+        || playheadFrame_ <= clip->startFrame
+        || playheadFrame_ - clip->startFrame >= yaee::audioClipLength(*clip)) {
+        statusBar()->showMessage(tr("Placez la tête de lecture à l’intérieur du clip sélectionné."));
+        return;
+    }
+    if (session_.splitClip(selectedTrackId_, selectedClipId_, playheadFrame_)) {
+        refreshClipLanes();
+        statusBar()->showMessage(tr("Clip divisé."));
+    }
+}
+
+void DawWindow::deleteSelectedClip()
+{
+    if (selectedClipId_ == 0 || !session_.removeClip(selectedTrackId_, selectedClipId_)) {
+        return;
+    }
+    selectedClipId_ = 0;
+    hasSelection_ = false;
+    refreshClipLanes();
+    statusBar()->showMessage(tr("Clip supprimé."));
+}
+
 void DawWindow::removeTrack(std::uint64_t trackId)
 {
     if (!session_.removeTrack(trackId)) {
@@ -408,6 +488,17 @@ void DawWindow::openLegacyEditor()
     editor->show();
 }
 
+void DawWindow::openLimiter()
+{
+    LimiterDialog dialog(limiterSettings_, limiterEnabled_, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    limiterSettings_ = dialog.settings();
+    limiterEnabled_ = dialog.enabled();
+    statusBar()->showMessage(tr("Réglages du limiter appliqués."));
+}
+
 void DawWindow::openSettings()
 {
     std::vector<ShortcutBinding> bindings;
@@ -415,6 +506,9 @@ void DawWindow::openSettings()
     bindings.push_back({tr("Sauver le clip"), saveClipAction_});
     bindings.push_back({tr("Sauver le mixage"), saveMixAction_});
     bindings.push_back({tr("Sauver la sélection"), saveSelectionAction_});
+    bindings.push_back({tr("Diviser le clip"), splitClipAction_});
+    bindings.push_back({tr("Supprimer le clip"), deleteClipAction_});
+    bindings.push_back({tr("Limiter"), limiterAction_});
     bindings.push_back({tr("Lecture / Pause"), playAction_});
     bindings.push_back({tr("Arrêt"), stopAction_});
     bindings.push_back({tr("Enregistrer"), recordAction_});
@@ -446,12 +540,25 @@ void DawWindow::loadSettings()
     QSettings settings(QStringLiteral("YetAnotherAudioEditor"), QStringLiteral("YetAnotherAudioEditor"));
     inputDeviceIndex_ = settings.value(QStringLiteral("audio/inputDevice"), inputDeviceIndex_).toInt();
     outputDeviceIndex_ = settings.value(QStringLiteral("audio/outputDevice"), outputDeviceIndex_).toInt();
+    limiterEnabled_ = settings.value(QStringLiteral("limiter/enabled"), limiterEnabled_).toBool();
+    limiterSettings_.thresholdDb = settings.value(QStringLiteral("limiter/current/thresholdDb"),
+                                                  limiterSettings_.thresholdDb).toFloat();
+    limiterSettings_.ratio = settings.value(QStringLiteral("limiter/current/ratio"), limiterSettings_.ratio).toFloat();
+    limiterSettings_.attackMs = settings.value(QStringLiteral("limiter/current/attackMs"),
+                                                limiterSettings_.attackMs).toFloat();
+    limiterSettings_.releaseMs = settings.value(QStringLiteral("limiter/current/releaseMs"),
+                                                 limiterSettings_.releaseMs).toFloat();
+    limiterSettings_.makeupGainDb = settings.value(QStringLiteral("limiter/current/makeupGainDb"),
+                                                    limiterSettings_.makeupGainDb).toFloat();
 
     const std::vector<std::pair<QString, QAction*>> actions = {
         {tr("Importer audio"), importAction_},
         {tr("Sauver le clip"), saveClipAction_},
         {tr("Sauver le mixage"), saveMixAction_},
         {tr("Sauver la sélection"), saveSelectionAction_},
+        {tr("Diviser le clip"), splitClipAction_},
+        {tr("Supprimer le clip"), deleteClipAction_},
+        {tr("Limiter"), limiterAction_},
         {tr("Lecture / Pause"), playAction_},
         {tr("Arrêt"), stopAction_},
         {tr("Enregistrer"), recordAction_},
@@ -498,11 +605,17 @@ yaee::AudioBuffer DawWindow::renderClip(const yaee::AudioClip& clip) const
         }
         const float gain = yaee::volumeGainAt(clip.volumeEnvelope, sourceFrame, clip.gain);
         for (std::uint16_t channel = 0; channel < channels; ++channel) {
-            samples[frame * channels + channel] = std::clamp(
-                clip.buffer.sample(sourceFrame, channel) * gain, -1.0F, 1.0F);
+            const float sample = clip.buffer.sample(sourceFrame, channel) * gain;
+            samples[frame * channels + channel] = limiterEnabled_
+                ? sample : std::clamp(sample, -1.0F, 1.0F);
         }
     }
-    return yaee::AudioBuffer(clip.buffer.sampleRate(), channels, std::move(samples));
+    yaee::AudioBuffer result(clip.buffer.sampleRate(), channels, std::move(samples));
+    if (limiterEnabled_) {
+        yaee::Limiter limiter(limiterSettings_);
+        return limiter.process(result);
+    }
+    return result;
 }
 
 yaee::AudioBuffer DawWindow::renderMix(std::size_t startFrame, std::size_t endFrame) const
@@ -553,10 +666,17 @@ yaee::AudioBuffer DawWindow::renderMix(std::size_t startFrame, std::size_t endFr
             }
         }
     }
-    for (float& sample : mix) {
-        sample = std::clamp(sample, -1.0F, 1.0F);
+    if (!limiterEnabled_) {
+        for (float& sample : mix) {
+            sample = std::clamp(sample, -1.0F, 1.0F);
+        }
     }
-    return yaee::AudioBuffer(session_.sampleRate(), 2, std::move(mix));
+    yaee::AudioBuffer result(session_.sampleRate(), 2, std::move(mix));
+    if (limiterEnabled_) {
+        yaee::Limiter limiter(limiterSettings_);
+        return limiter.process(result);
+    }
+    return result;
 }
 
 void DawWindow::saveAudio(yaee::AudioBuffer buffer, const QString& suggestedName)
@@ -1034,6 +1154,12 @@ void DawWindow::togglePlay()
         }
     }
 #endif
+    if (limiterEnabled_) {
+        for (yaee::PlaybackClip& clip : clips) {
+            yaee::Limiter limiter(limiterSettings_);
+            clip.buffer = limiter.process(clip.buffer);
+        }
+    }
 
     playbackEngine_ = new yaee::PlaybackEngine();
     if (!playbackEngine_->start(outputDeviceIndex_, session_.sampleRate(), std::move(clips),
@@ -1096,6 +1222,23 @@ void DawWindow::refreshPlayhead()
     for (ClipLane* lane : lanes_) {
         lane->setPlayheadFrame(playheadFrame_);
     }
+    updateTimeCounter();
+}
+
+void DawWindow::updateTimeCounter()
+{
+    if (timeCounter_ == nullptr) {
+        return;
+    }
+    const std::size_t totalMilliseconds = static_cast<std::size_t>(
+        (static_cast<double>(playheadFrame_) / session_.sampleRate()) * 1000.0);
+    const std::size_t minutes = totalMilliseconds / 60000U;
+    const std::size_t seconds = (totalMilliseconds / 1000U) % 60U;
+    const std::size_t milliseconds = totalMilliseconds % 1000U;
+    timeCounter_->setText(QStringLiteral("%1:%2.%3")
+                              .arg(minutes, 2, 10, QLatin1Char('0'))
+                              .arg(seconds, 2, 10, QLatin1Char('0'))
+                              .arg(milliseconds, 3, 10, QLatin1Char('0')));
 }
 
 std::size_t DawWindow::currentViewDuration() const
