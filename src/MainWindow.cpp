@@ -70,19 +70,11 @@ MainWindow::MainWindow(QWidget* parent)
     editMenu->addSeparator();
     undoAction_ = editMenu->addAction(tr("Ann&uler"));
     undoAction_->setShortcut(QKeySequence::Undo);
-    connect(undoAction_, &QAction::triggered, this, [this] {
-        engine_.undo();
-        dirty_ = true;
-        refresh();
-    });
+    connect(undoAction_, &QAction::triggered, this, [this] { undo(); });
 
     redoAction_ = editMenu->addAction(tr("Rétabli&r"));
     redoAction_->setShortcut(QKeySequence::Redo);
-    connect(redoAction_, &QAction::triggered, this, [this] {
-        engine_.redo();
-        dirty_ = true;
-        refresh();
-    });
+    connect(redoAction_, &QAction::triggered, this, [this] { redo(); });
 
     editMenu->addSeparator();
     selectAllAction_ = editMenu->addAction(tr("Tout sélectionner"));
@@ -128,6 +120,15 @@ MainWindow::MainWindow(QWidget* parent)
 void MainWindow::setEmbedded(bool embedded)
 {
     quitAction_->setVisible(!embedded);
+    if (embedded) {
+        quitAction_->setShortcut(QKeySequence());
+        undoAction_->setShortcut(QKeySequence());
+        redoAction_->setShortcut(QKeySequence());
+    } else {
+        quitAction_->setShortcut(QKeySequence::Quit);
+        undoAction_->setShortcut(QKeySequence::Undo);
+        redoAction_->setShortcut(QKeySequence::Redo);
+    }
 }
 
 void MainWindow::setBuffer(const yaee::AudioBuffer& buffer)
@@ -150,6 +151,30 @@ bool MainWindow::hasBuffer() const
 bool MainWindow::isDirty() const
 {
     return dirty_;
+}
+
+void MainWindow::undo()
+{
+    engine_.undo();
+    dirty_ = true;
+    refresh();
+}
+
+void MainWindow::redo()
+{
+    engine_.redo();
+    dirty_ = true;
+    refresh();
+}
+
+bool MainWindow::canUndo() const
+{
+    return engine_.canUndo();
+}
+
+bool MainWindow::canRedo() const
+{
+    return engine_.canRedo();
 }
 
 void MainWindow::openFile()
@@ -229,6 +254,7 @@ void MainWindow::refresh()
         infoLabel_->setText(tr("Aucun fichier ouvert"));
     }
     updateActions();
+    emit historyChanged();
 }
 
 void MainWindow::updateActions()

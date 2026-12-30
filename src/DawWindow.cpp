@@ -221,6 +221,7 @@ DawWindow::DawWindow(QWidget* parent)
     viewStack_->addWidget(multiTrackView_);
     singleTrackView_ = new MainWindow(viewStack_);
     singleTrackView_->setEmbedded(true);
+    connect(singleTrackView_, &MainWindow::historyChanged, this, [this] { updateUndoActions(); });
     viewStack_->addWidget(singleTrackView_);
     setCentralWidget(viewStack_);
 
@@ -499,6 +500,10 @@ void DawWindow::deleteSelectedClip()
 
 void DawWindow::undo()
 {
+    if (viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
+        singleTrackView_->undo();
+        return;
+    }
     if (!session_.undo()) {
         return;
     }
@@ -515,6 +520,10 @@ void DawWindow::undo()
 
 void DawWindow::redo()
 {
+    if (viewStack_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
+        singleTrackView_->redo();
+        return;
+    }
     if (!session_.redo()) {
         return;
     }
@@ -532,11 +541,15 @@ void DawWindow::redo()
 void DawWindow::updateUndoActions()
 {
     const bool multiTrack = viewStack_ == nullptr || viewStack_->currentWidget() == multiTrackView_;
+    const bool canUndo = multiTrack ? session_.canUndo()
+        : (singleTrackView_ != nullptr && singleTrackView_->canUndo());
+    const bool canRedo = multiTrack ? session_.canRedo()
+        : (singleTrackView_ != nullptr && singleTrackView_->canRedo());
     if (undoAction_ != nullptr) {
-        undoAction_->setEnabled(multiTrack && session_.canUndo());
+        undoAction_->setEnabled(canUndo);
     }
     if (redoAction_ != nullptr) {
-        redoAction_->setEnabled(multiTrack && session_.canRedo());
+        redoAction_->setEnabled(canRedo);
     }
 }
 
@@ -1053,6 +1066,7 @@ void DawWindow::rebuildTracks()
                 lanes_[index]->setSelectedClipId(tracks[index].id == targetTrackId ? clipId : 0);
             }
             updateTimelineView();
+            updateUndoActions();
             statusBar()->showMessage(sourceTrackId == targetTrackId
                 ? tr("Clip déplacé.")
                 : tr("Clip déplacé vers une autre piste."));

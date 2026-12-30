@@ -20,6 +20,13 @@ public:
     const yaee::AudioBuffer& buffer() const;
     bool hasBuffer() const;
     bool isDirty() const;
+    void undo();
+    void redo();
+    bool canUndo() const;
+    bool canRedo() const;
+
+signals:
+    void historyChanged();
 
 private:
     void openFile();
