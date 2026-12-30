@@ -20,10 +20,15 @@ struct AudioClip
     std::uint64_t id = 0;
     std::string name;
     std::size_t startFrame = 0;
+    std::size_t sourceOffsetFrames = 0;
+    std::size_t lengthFrames = 0;
     AudioBuffer buffer;
     std::vector<AudioPeak> waveform;
+    std::vector<VolumePoint> volumeEnvelope;
     float gain = 1.0F;
 };
+
+std::size_t audioClipLength(const AudioClip& clip);
 
 struct MidiNote
 {
@@ -66,6 +71,11 @@ public:
     std::uint64_t addNote(std::uint64_t trackId, MidiNote note);
     bool moveClip(std::uint64_t sourceTrackId, std::uint64_t clipId, std::uint64_t targetTrackId,
                   std::size_t startFrame);
+    bool splitClip(std::uint64_t trackId, std::uint64_t clipId, std::size_t splitFrame);
+    bool trimClip(std::uint64_t trackId, std::uint64_t clipId, std::size_t newStartFrame,
+                  std::size_t newLengthFrames);
+    bool addClipVolumePoint(std::uint64_t trackId, std::uint64_t clipId, std::size_t sourceFrame, float gain);
+    bool setClipVolumePointGain(std::uint64_t trackId, std::uint64_t clipId, std::size_t pointIndex, float gain);
     bool removeClip(std::uint64_t trackId, std::uint64_t clipId);
     bool removeNote(std::uint64_t trackId, std::uint64_t noteId);
 

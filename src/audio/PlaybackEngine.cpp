@@ -54,11 +54,15 @@ int playbackCallback(const void*, void* output, unsigned long frameCount,
         float right = 0.0F;
         float mono = 0.0F;
         for (const PlaybackClip& clip : state->clips) {
-            if (current < clip.startFrame || current >= clip.startFrame + clip.buffer.frameCount()) {
+            const std::size_t clipLength = clip.lengthFrames == 0 ? clip.buffer.frameCount() : clip.lengthFrames;
+            if (current < clip.startFrame || current - clip.startFrame >= clipLength) {
                 continue;
             }
 
-            const std::size_t sourceFrame = current - clip.startFrame;
+            const std::size_t sourceFrame = clip.sourceOffsetFrames + (current - clip.startFrame);
+            if (sourceFrame >= clip.buffer.frameCount()) {
+                continue;
+            }
             float leftSample = 0.0F;
             float rightSample = 0.0F;
             if (clip.buffer.channels() == 1) {
@@ -68,14 +72,15 @@ int playbackCallback(const void*, void* output, unsigned long frameCount,
                 leftSample = clip.buffer.sample(sourceFrame, 0);
                 rightSample = clip.buffer.sample(sourceFrame, 1);
             }
+            const float gain = volumeGainAt(clip.volumeEnvelope, sourceFrame, clip.gain);
 
             if (state->channels == 1) {
-                mono += (leftSample + rightSample) * 0.5F * clip.gain;
+                mono += (leftSample + rightSample) * 0.5F * gain;
             } else {
                 const float leftPan = clip.pan <= 0.0F ? 1.0F : 1.0F - clip.pan;
                 const float rightPan = clip.pan >= 0.0F ? 1.0F : 1.0F + clip.pan;
-                left += leftSample * clip.gain * leftPan;
-                right += rightSample * clip.gain * rightPan;
+                left += leftSample * gain * leftPan;
+                right += rightSample * gain * rightPan;
             }
         }
 

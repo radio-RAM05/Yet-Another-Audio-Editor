@@ -82,6 +82,42 @@ void testMoveClipBetweenTracks()
     expect(!session.moveClip(firstTrack, clipId, secondTrack, 0), "A missing source clip must be rejected.");
 }
 
+void testClipEditing()
+{
+    Session session(48000);
+    const std::uint64_t trackId = session.addAudioTrack("Audio");
+    AudioClip clip;
+    clip.name = "Long";
+    clip.startFrame = 100;
+    clip.buffer = AudioBuffer(48000, 1, {0.0F, 0.25F, -0.5F, 1.0F, -1.0F, 0.5F, 0.1F, -0.1F});
+    clip.volumeEnvelope = yaee::makeVolumeEnvelope(clip.buffer.frameCount());
+    const std::uint64_t clipId = session.addClip(trackId, std::move(clip));
+
+    expect(session.splitClip(trackId, clipId, 103), "The clip must split inside its bounds.");
+    expect(session.track(trackId)->clips.size() == 2, "Splitting must create two clips.");
+    const auto& left = session.track(trackId)->clips[0];
+    const auto& right = session.track(trackId)->clips[1];
+    expect(left.lengthFrames == 3 && left.sourceOffsetFrames == 0, "Unexpected left split range.");
+    expect(right.startFrame == 103 && right.sourceOffsetFrames == 3 && right.lengthFrames == 5,
+           "Unexpected right split range.");
+    expect(left.buffer.frameCount() == 8 && right.buffer.frameCount() == 8,
+           "Splitting must preserve the source buffer.");
+    expect(!session.splitClip(trackId, clipId, 100), "Splitting at the clip start must be rejected.");
+
+    const std::uint64_t rightId = right.id;
+    expect(session.trimClip(trackId, rightId, 102, 6), "The clip must trim into its source buffer.");
+    const auto& trimmed = session.track(trackId)->clips[1];
+    expect(trimmed.startFrame == 102 && trimmed.sourceOffsetFrames == 2 && trimmed.lengthFrames == 6,
+           "Unexpected trimmed range.");
+    expect(trimmed.buffer.frameCount() == 8, "Trimming must not destroy source samples.");
+
+    expect(session.addClipVolumePoint(trackId, rightId, 4, 0.25F), "A volume point must be added.");
+    expect(session.setClipVolumePointGain(trackId, rightId, 1, 0.5F), "A volume point must be editable.");
+    expect(yaee::volumeGainAt(session.track(trackId)->clips[1].volumeEnvelope, 4, 1.0F) == 0.5F,
+           "The edited volume point must be used.");
+    expect(!session.trimClip(trackId, rightId, 0, 1), "Trimming before the source must be rejected.");
+}
+
 void testSessionParameters()
 {
     Session session;
@@ -127,6 +163,7 @@ int main()
     const std::vector<std::pair<std::string, void (*)()>> tests = {
         {"TracksClipsAndNotes", testTracksClipsAndNotes},
         {"MoveClipBetweenTracks", testMoveClipBetweenTracks},
+        {"ClipEditing", testClipEditing},
         {"SessionParameters", testSessionParameters},
     };
 

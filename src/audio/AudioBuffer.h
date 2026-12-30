@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace yaee {
@@ -10,6 +11,12 @@ struct AudioPeak
 {
     float minimum = 1.0F;
     float maximum = -1.0F;
+};
+
+struct VolumePoint
+{
+    std::size_t frame = 0;
+    float gain = 1.0F;
 };
 
 class AudioBuffer
@@ -33,9 +40,11 @@ private:
 
     std::uint32_t sampleRate_ = 0;
     std::uint16_t channels_ = 0;
-    std::vector<float> samples_;
+    std::shared_ptr<std::vector<float>> samples_;
 };
 
 std::vector<AudioPeak> computeAudioPeaks(const AudioBuffer& buffer, std::size_t bucketCount = 2048);
+std::vector<VolumePoint> makeVolumeEnvelope(std::size_t frameCount, float gain = 1.0F);
+float volumeGainAt(const std::vector<VolumePoint>& envelope, std::size_t frame, float defaultGain);
 
 }

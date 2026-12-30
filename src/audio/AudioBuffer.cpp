@@ -11,7 +11,7 @@ namespace yaee {
 AudioBuffer::AudioBuffer(std::uint32_t sampleRate, std::uint16_t channels, std::vector<float> samples)
     : sampleRate_(sampleRate),
       channels_(channels),
-      samples_(std::move(samples))
+      samples_(std::make_shared<std::vector<float>>(std::move(samples)))
 {
     if (sampleRate_ == 0) {
         throw std::invalid_argument("The sample rate must be greater than zero.");
@@ -19,7 +19,7 @@ AudioBuffer::AudioBuffer(std::uint32_t sampleRate, std::uint16_t channels, std::
     if (channels_ == 0) {
         throw std::invalid_argument("The channel count must be greater than zero.");
     }
-    if (samples_.size() % channels_ != 0) {
+    if (samples_->size() % channels_ != 0) {
         throw std::invalid_argument("The sample count must be divisible by the channel count.");
     }
 }
@@ -66,6 +66,42 @@ std::vector<AudioPeak> computeAudioPeaks(const AudioBuffer& buffer, std::size_t 
     return peaks;
 }
 
+std::vector<VolumePoint> makeVolumeEnvelope(std::size_t frameCount, float gain)
+{
+    if (frameCount == 0) {
+        return {};
+    }
+    return {{0, gain}, {frameCount, gain}};
+}
+
+float volumeGainAt(const std::vector<VolumePoint>& envelope, std::size_t frame, float defaultGain)
+{
+    if (envelope.empty()) {
+        return defaultGain;
+    }
+    if (frame <= envelope.front().frame) {
+        return envelope.front().gain;
+    }
+    if (frame >= envelope.back().frame) {
+        return envelope.back().gain;
+    }
+
+    for (std::size_t index = 1; index < envelope.size(); ++index) {
+        const VolumePoint& previous = envelope[index - 1];
+        const VolumePoint& next = envelope[index];
+        if (frame > next.frame) {
+            continue;
+        }
+        if (next.frame == previous.frame) {
+            return next.gain;
+        }
+        const double ratio = static_cast<double>(frame - previous.frame)
+            / static_cast<double>(next.frame - previous.frame);
+        return previous.gain + static_cast<float>(ratio) * (next.gain - previous.gain);
+    }
+    return envelope.back().gain;
+}
+
 std::uint32_t AudioBuffer::sampleRate() const
 {
     return sampleRate_;
@@ -78,7 +114,7 @@ std::uint16_t AudioBuffer::channels() const
 
 std::size_t AudioBuffer::frameCount() const
 {
-    return channels_ == 0 ? 0 : samples_.size() / channels_;
+    return channels_ == 0 || !samples_ ? 0 : samples_->size() / channels_;
 }
 
 bool AudioBuffer::isEmpty() const
@@ -88,17 +124,23 @@ bool AudioBuffer::isEmpty() const
 
 const std::vector<float>& AudioBuffer::samples() const
 {
-    return samples_;
+    static const std::vector<float> empty;
+    return samples_ ? *samples_ : empty;
 }
 
 float AudioBuffer::sample(std::size_t frame, std::uint16_t channel) const
 {
-    return samples_[sampleIndex(frame, channel)];
+    const std::size_t index = sampleIndex(frame, channel);
+    return (*samples_)[index];
 }
 
 void AudioBuffer::setSample(std::size_t frame, std::uint16_t channel, float value)
 {
-    samples_[sampleIndex(frame, channel)] = value;
+    const std::size_t index = sampleIndex(frame, channel);
+    if (!samples_.unique()) {
+        samples_ = std::make_shared<std::vector<float>>(*samples_);
+    }
+    (*samples_)[index] = value;
 }
 
 std::size_t AudioBuffer::sampleIndex(std::size_t frame, std::uint16_t channel) const

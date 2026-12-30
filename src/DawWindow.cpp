@@ -350,6 +350,7 @@ void DawWindow::importAudio()
         clip.name = std::move(result.name);
         clip.startFrame = startFrame;
         clip.buffer = std::move(*result.buffer);
+        clip.volumeEnvelope = yaee::makeVolumeEnvelope(clip.buffer.frameCount(), clip.gain);
         clip.waveform = std::move(result.waveform);
         if (session_.addClip(trackId, std::move(clip)) == 0) {
             QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter le clip à cette piste."));
@@ -599,6 +600,7 @@ void DawWindow::toggleRecording()
         clip.name = "Enregistrement";
         clip.startFrame = recordingStartFrame_;
         clip.buffer = buffer;
+        clip.volumeEnvelope = yaee::makeVolumeEnvelope(clip.buffer.frameCount(), clip.gain);
         if (session_.addClip(trackId, std::move(clip)) == 0) {
             QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter l’enregistrement à cette piste."));
             return;
@@ -686,6 +688,9 @@ void DawWindow::togglePlay()
             yaee::PlaybackClip playbackClip;
             playbackClip.buffer = clip.buffer;
             playbackClip.startFrame = clip.startFrame;
+            playbackClip.sourceOffsetFrames = clip.sourceOffsetFrames;
+            playbackClip.lengthFrames = yaee::audioClipLength(clip);
+            playbackClip.volumeEnvelope = clip.volumeEnvelope;
             playbackClip.gain = clip.gain * track.volume;
             playbackClip.pan = track.pan;
             clips.push_back(std::move(playbackClip));

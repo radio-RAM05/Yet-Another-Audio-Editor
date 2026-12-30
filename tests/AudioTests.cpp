@@ -54,6 +54,11 @@ void testAudioBuffer()
     AudioBuffer silent = AudioBuffer::silent(44100, 2, 3);
     expect(silent.frameCount() == 3 && silent.channels() == 2, "Invalid silent buffer.");
     expectNear(silent.sample(2, 1), 0.0F);
+
+    AudioBuffer copy = buffer;
+    copy.setSample(0, 0, 0.9F);
+    expectNear(buffer.sample(0, 0), 0.0F);
+    expectNear(copy.sample(0, 0), 0.9F);
 }
 
 void testAudioPeaks()
@@ -66,6 +71,16 @@ void testAudioPeaks()
     expectNear(peaks[1].minimum, -0.4F);
     expectNear(peaks[1].maximum, 0.8F);
     expect(yaee::computeAudioPeaks(buffer, 0).empty(), "Zero buckets must produce no peaks.");
+}
+
+void testVolumeEnvelope()
+{
+    std::vector<yaee::VolumePoint> envelope = yaee::makeVolumeEnvelope(4);
+    envelope.insert(envelope.begin() + 1, yaee::VolumePoint{2, 0.0F});
+    expectNear(yaee::volumeGainAt(envelope, 1, 1.0F), 0.5F);
+    expectNear(yaee::volumeGainAt(envelope, 2, 1.0F), 0.0F);
+    expectNear(yaee::volumeGainAt(envelope, 3, 1.0F), 0.5F);
+    expectNear(yaee::volumeGainAt(envelope, 4, 1.0F), 1.0F);
 }
 
 void testWavRoundTrip()
@@ -233,6 +248,7 @@ int main()
     const std::vector<std::pair<std::string, void (*)()>> tests = {
         {"AudioBuffer", testAudioBuffer},
         {"AudioPeaks", testAudioPeaks},
+        {"VolumeEnvelope", testVolumeEnvelope},
         {"WavRoundTrip", testWavRoundTrip},
         {"CutCopyPasteUndoRedo", testCutCopyPasteUndoRedo},
         {"PasteReplacesSelection", testPasteReplacesSelection},

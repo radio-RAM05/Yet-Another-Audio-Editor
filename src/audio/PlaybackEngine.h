@@ -14,6 +14,9 @@ struct PlaybackClip
 {
     AudioBuffer buffer;
     std::size_t startFrame = 0;
+    std::size_t sourceOffsetFrames = 0;
+    std::size_t lengthFrames = 0;
+    std::vector<VolumePoint> volumeEnvelope;
     float gain = 1.0F;
     float pan = 0.0F;
 };

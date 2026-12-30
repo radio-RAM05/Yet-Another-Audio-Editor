@@ -115,7 +115,7 @@ const std::vector<yaee::AudioPeak>& ClipLane::waveformPeaks(const yaee::AudioCli
 void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, std::size_t start)
 {
     const int startX = xForFrame(start);
-    const int endX = xForFrame(start + clip.buffer.frameCount());
+    const int endX = xForFrame(start + yaee::audioClipLength(clip));
     const int clipWidth = std::max(1, endX - startX);
     QRect clipRect(startX, 6, clipWidth, height() - 12);
     const bool selected = clip.id == selectedClipId_;
@@ -125,14 +125,25 @@ void ClipLane::paintAudioClip(QPainter& painter, const yaee::AudioClip& clip, st
         const std::vector<yaee::AudioPeak>& peaks = waveformPeaks(clip);
         if (!peaks.empty()) {
             painter.setPen(QColor(230, 240, 255));
+            const std::size_t clipLength = yaee::audioClipLength(clip);
+            const std::size_t fullFrameCount = clip.buffer.frameCount();
             for (int x = startX; x < startX + clipWidth && x < width(); ++x) {
                 if (x < 0) {
                     continue;
                 }
                 const double startRatio = static_cast<double>(x - startX) / clipWidth;
                 const double endRatio = static_cast<double>(x + 1 - startX) / clipWidth;
-                std::size_t bucketStart = static_cast<std::size_t>(startRatio * peaks.size());
-                std::size_t bucketEnd = static_cast<std::size_t>(std::ceil(endRatio * peaks.size()));
+                const std::size_t sourceStart = clip.sourceOffsetFrames
+                    + static_cast<std::size_t>(startRatio * clipLength);
+                const std::size_t sourceEnd = clip.sourceOffsetFrames
+                    + static_cast<std::size_t>(std::ceil(endRatio * clipLength));
+                const std::size_t boundedSourceStart = std::min(sourceStart, fullFrameCount - 1);
+                const std::size_t boundedSourceEnd = std::max(boundedSourceStart + 1,
+                    std::min(sourceEnd, fullFrameCount));
+                std::size_t bucketStart = static_cast<std::size_t>(
+                    static_cast<double>(boundedSourceStart) / fullFrameCount * peaks.size());
+                std::size_t bucketEnd = static_cast<std::size_t>(std::ceil(
+                    static_cast<double>(boundedSourceEnd) / fullFrameCount * peaks.size()));
                 bucketStart = std::min(bucketStart, peaks.size() - 1);
                 bucketEnd = std::max(bucketStart + 1, std::min(bucketEnd, peaks.size()));
 
@@ -243,7 +254,7 @@ std::uint64_t ClipLane::clipAt(std::size_t frame) const
         return 0;
     }
     for (const yaee::AudioClip& clip : track_->clips) {
-        if (frame >= clip.startFrame && frame < clip.startFrame + clip.buffer.frameCount()) {
+        if (frame >= clip.startFrame && frame - clip.startFrame < yaee::audioClipLength(clip)) {
             return clip.id;
         }
     }
