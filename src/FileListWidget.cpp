@@ -1,5 +1,6 @@
 #include "FileListWidget.h"
 
+#include <QDrag>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QMimeData>
@@ -46,31 +47,19 @@ void FileListWidget::dropEvent(QDropEvent* event)
     QListWidget::dropEvent(event);
 }
 
-QStringList FileListWidget::mimeTypes() const
+void FileListWidget::startDrag(Qt::DropActions supportedActions)
 {
-    QStringList types = QListWidget::mimeTypes();
-    types.push_back(QString::fromLatin1(fileIdMimeType));
-    return types;
-}
-
-QMimeData* FileListWidget::mimeData(const QList<QListWidgetItem*> items) const
-{
-    QMimeData* data = QListWidget::mimeData(items);
-    if (data != nullptr) {
-        QByteArray ids;
-        for (const QListWidgetItem* item : items) {
-            if (item == nullptr) {
-                continue;
-            }
-            const qulonglong id = item->data(Qt::UserRole).toULongLong();
-            if (id != 0) {
-                if (!ids.isEmpty()) {
-                    ids.append(';');
-                }
-                ids.append(QByteArray::number(id));
-            }
-        }
-        data->setData(QString::fromLatin1(fileIdMimeType), ids);
+    const QList<QListWidgetItem*> items = selectedItems();
+    if (items.isEmpty()) {
+        return;
     }
-    return data;
+    const qulonglong id = items.first()->data(Qt::UserRole).toULongLong();
+    if (id == 0) {
+        return;
+    }
+    auto* drag = new QDrag(this);
+    auto* mime = new QMimeData;
+    mime->setData(QString::fromLatin1(fileIdMimeType), QByteArray::number(id));
+    drag->setMimeData(mime);
+    drag->exec(supportedActions, Qt::CopyAction);
 }

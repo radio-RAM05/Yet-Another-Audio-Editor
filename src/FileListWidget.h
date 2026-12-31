@@ -19,6 +19,5 @@ signals:
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
-    QStringList mimeTypes() const override;
-    QMimeData* mimeData(const QList<QListWidgetItem*> items) const override;
+    void startDrag(Qt::DropActions supportedActions) override;
 };
