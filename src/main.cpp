@@ -1,11 +1,11 @@
-#include "MainWindow.h"
+#include "DawWindow.h"
 
 #include <QApplication>
 
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
-    MainWindow window;
+    DawWindow window;
     window.show();
     return app.exec();
 }

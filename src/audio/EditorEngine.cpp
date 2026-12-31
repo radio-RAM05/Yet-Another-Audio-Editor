@@ -101,9 +101,27 @@ void EditorEngine::setBuffer(AudioBuffer buffer)
     cursor_ = 0;
 }
 
+void EditorEngine::replaceBuffer(AudioBuffer buffer)
+{
+    if (!hasBuffer()) {
+        setBuffer(std::move(buffer));
+        return;
+    }
+    pushUndo();
+    buffer_ = std::move(buffer);
+    selectionStart_ = 0;
+    selectionEnd_ = 0;
+    cursor_ = 0;
+}
+
 const AudioBuffer& EditorEngine::buffer() const
 {
     return buffer_;
+}
+
+AudioBuffer EditorEngine::takeBuffer()
+{
+    return std::move(buffer_);
 }
 
 bool EditorEngine::hasBuffer() const
@@ -259,11 +277,12 @@ void EditorEngine::fadeOut()
     applyFade(false);
 }
 
-void EditorEngine::normalize()
+void EditorEngine::normalize(float targetDb)
 {
-    if (!hasBuffer() || buffer_.isEmpty()) {
+    if (!hasBuffer() || buffer_.isEmpty() || !std::isfinite(targetDb)) {
         return;
     }
+    targetDb = std::clamp(targetDb, -60.0F, 0.0F);
 
     const std::size_t start = hasSelection() ? selectionStart_ : 0;
     const std::size_t end = hasSelection() ? selectionEnd_ : buffer_.frameCount();
@@ -278,7 +297,8 @@ void EditorEngine::normalize()
     }
 
     pushUndo();
-    const float gain = 1.0F / peak;
+    const float targetPeak = std::pow(10.0F, targetDb / 20.0F);
+    const float gain = targetPeak / peak;
     for (std::size_t frame = start; frame < end; ++frame) {
         for (std::uint16_t channel = 0; channel < buffer_.channels(); ++channel) {
             buffer_.setSample(frame, channel, buffer_.sample(frame, channel) * gain);

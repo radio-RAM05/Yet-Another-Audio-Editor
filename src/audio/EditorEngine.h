@@ -18,7 +18,9 @@ public:
     bool saveMp3(const std::string& path, std::string* error = nullptr) const;
 
     void setBuffer(AudioBuffer buffer);
+    void replaceBuffer(AudioBuffer buffer);
     const AudioBuffer& buffer() const;
+    AudioBuffer takeBuffer();
     bool hasBuffer() const;
     bool hasClipboard() const;
 
@@ -39,7 +41,7 @@ public:
 
     void fadeIn();
     void fadeOut();
-    void normalize();
+    void normalize(float targetDb = -3.0F);
 
 private:
     struct Snapshot
