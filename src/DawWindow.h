@@ -46,6 +46,7 @@ struct AudioImportResult
 {
     std::string name;
     std::shared_ptr<yaee::AudioBuffer> buffer;
+    std::shared_ptr<yaee::AudioBuffer> mixBuffer;
     std::vector<yaee::AudioPeak> waveform;
     std::string error;
     bool loaded = false;
@@ -56,6 +57,7 @@ struct LoadedAudioFile
     std::uint64_t id = 0;
     QString name;
     yaee::AudioBuffer buffer;
+    std::shared_ptr<yaee::AudioBuffer> mixBuffer;
     std::vector<yaee::AudioPeak> waveform;
     std::vector<yaee::VolumePoint> volumeEnvelope;
 };
@@ -122,11 +124,17 @@ private:
     void onSingleTrackContentChanged();
     void onSingleTrackFileOpened(const QString& filePath);
     bool addFileToMix(std::size_t fileIndex, std::uint64_t trackId, std::size_t frame);
+    std::size_t addImportedFileToLibrary(AudioImportResult& result);
     void importFilesToLibrary(const QStringList& paths);
     void importFilesToTrack(const QStringList& paths, std::uint64_t trackId, std::size_t frame);
+    void importFilesToTrackInternal(const QStringList& paths, std::uint64_t trackId, std::size_t frame);
     void importFileToSingleTrack(const QString& path);
-    void loadFilesAsync(const QStringList& paths,
+    void loadFilesAsync(const QStringList& paths, std::uint32_t targetSampleRate,
                         std::function<void(std::vector<AudioImportResult>)> callback);
+    void loadOneFileAsync(const QString& path, std::uint32_t targetSampleRate,
+                          std::function<void(AudioImportResult)> callback);
+    void resampleBufferAsync(const yaee::AudioBuffer& buffer, std::uint32_t targetSampleRate,
+                             std::function<void(yaee::AudioBuffer)> callback);
     void onFileIdDropped(quint64 fileId, std::uint64_t trackId, std::size_t frame);
     void openCompressorDialog();
     void openEqualizerDialog();
@@ -157,7 +165,7 @@ private:
     QAction* recordAction_ = nullptr;
     QAction* settingsAction_ = nullptr;
     QAction* quitAction_ = nullptr;
-    QFutureWatcher<AudioImportResult>* importWatcher_ = nullptr;
+    bool importInProgress_ = false;
     QTimer* playTimer_ = nullptr;
     QPushButton* playButton_ = nullptr;
     QPushButton* recordButton_ = nullptr;
@@ -200,4 +208,5 @@ private:
     bool compressorEnabled_ = false;
     yaee::GraphicEq graphicEq_;
     bool equalizerEnabled_ = false;
+    double monopistePlaybackRate_ = 1.0;
 };

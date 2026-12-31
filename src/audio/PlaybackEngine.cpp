@@ -33,9 +33,10 @@ int playbackCallback(const void*, void* output, unsigned long frameCount,
     }
 
     auto* samples = static_cast<short*>(output);
-    const std::size_t baseFrame = state->positionFrame;
+    double precise = state->preciseFrame;
+    const double rate = state->playbackRate > 0.0F ? static_cast<double>(state->playbackRate) : 1.0;
     for (unsigned long frame = 0; frame < frameCount; ++frame) {
-        std::size_t current = baseFrame + static_cast<std::size_t>(frame);
+        std::size_t current = static_cast<std::size_t>(precise);
         if (state->loop && state->durationFrames > 0) {
             current %= state->durationFrames;
         }
@@ -46,6 +47,7 @@ int playbackCallback(const void*, void* output, unsigned long frameCount,
                 }
             }
             state->positionFrame = state->durationFrames;
+            state->preciseFrame = static_cast<double>(state->durationFrames);
             state->running = false;
             return paComplete;
         }
@@ -96,16 +98,19 @@ int playbackCallback(const void*, void* output, unsigned long frameCount,
             samples[outputIndex + 1] = toPcm16(rightValue);
             state->peak = std::max(state->peak, std::max(std::abs(leftValue), std::abs(rightValue)));
         }
+        precise += rate;
+        if (state->loop && state->durationFrames > 0 && precise >= static_cast<double>(state->durationFrames)) {
+            precise = std::fmod(precise, static_cast<double>(state->durationFrames));
+        }
     }
 
-    state->positionFrame = baseFrame + frameCount;
+    state->preciseFrame = precise;
+    state->positionFrame = static_cast<std::size_t>(precise);
     if (!state->loop && state->positionFrame >= state->durationFrames) {
         state->positionFrame = state->durationFrames;
+        state->preciseFrame = static_cast<double>(state->durationFrames);
         state->running = false;
         return paComplete;
-    }
-    if (state->loop && state->durationFrames > 0) {
-        state->positionFrame %= state->durationFrames;
     }
     return paContinue;
 }
@@ -127,7 +132,8 @@ PlaybackEngine::~PlaybackEngine()
 }
 
 bool PlaybackEngine::start(int deviceIndex, std::uint32_t sampleRate, std::vector<PlaybackClip> clips,
-                           std::size_t startFrame, std::size_t durationFrames, bool loop, std::string* error)
+                           std::size_t startFrame, std::size_t durationFrames, bool loop,
+                           float playbackRate, std::string* error)
 {
     if (stream_ != nullptr) {
         if (error != nullptr) {
@@ -174,9 +180,11 @@ bool PlaybackEngine::start(int deviceIndex, std::uint32_t sampleRate, std::vecto
         std::lock_guard<std::mutex> lock(state_.mutex);
         state_.clips = std::move(clips);
         state_.positionFrame = std::min(startFrame, durationFrames);
+        state_.preciseFrame = static_cast<double>(state_.positionFrame);
         state_.durationFrames = durationFrames;
         state_.loop = loop;
         state_.running = true;
+        state_.playbackRate = playbackRate > 0.0F ? playbackRate : 1.0F;
         state_.sampleRate = sampleRate;
         state_.channels = channels;
         state_.peak = 0.0F;
@@ -257,6 +265,7 @@ bool PlaybackEngine::seek(std::size_t frame)
         return false;
     }
     state_.positionFrame = std::min(frame, state_.durationFrames);
+    state_.preciseFrame = static_cast<double>(state_.positionFrame);
     return true;
 }
 

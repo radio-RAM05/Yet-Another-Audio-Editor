@@ -15,6 +15,7 @@
 class QAction;
 class QLabel;
 class HoverPopupButton;
+class QDoubleSpinBox;
 class QToolBar;
 class WaveformWidget;
 
@@ -62,6 +63,7 @@ signals:
     void zoomRequested(int delta, quint64 anchorFrame);
     void playheadRequested(quint64 frame);
     void filesDropped(const QStringList& paths);
+    void playbackRateChanged(double rate);
 
 private:
     struct EffectsState
@@ -97,6 +99,7 @@ private:
     QAction* selectAllAction_ = nullptr;
     HoverPopupButton* normalizationButton_ = nullptr;
     HoverPopupButton* limiterHoverButton_ = nullptr;
+    QDoubleSpinBox* playbackRateSpinBox_ = nullptr;
     std::vector<yaee::VolumePoint> volumeEnvelope_;
     QString fileName_ = QStringLiteral("Fichier monopiste");
     bool dirty_ = false;

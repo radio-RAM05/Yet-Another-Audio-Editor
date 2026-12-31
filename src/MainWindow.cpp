@@ -169,6 +169,21 @@ MainWindow::MainWindow(QWidget* parent)
     connect(vstButton, &QToolButton::clicked, this, [this] { emit vstRequested(); });
     toolBar_->addWidget(vstButton);
 
+    toolBar_->addSeparator();
+    playbackRateSpinBox_ = new QDoubleSpinBox(this);
+    playbackRateSpinBox_->setRange(0.25, 4.0);
+    playbackRateSpinBox_->setDecimals(2);
+    playbackRateSpinBox_->setSingleStep(0.05);
+    playbackRateSpinBox_->setValue(1.0);
+    playbackRateSpinBox_->setSuffix(QStringLiteral("x"));
+    playbackRateSpinBox_->setToolTip(tr("Vitesse de lecture en vue monopiste"));
+    playbackRateSpinBox_->setStyleSheet(darkStyle);
+    toolBar_->addWidget(new QLabel(tr("Vitesse :"), this));
+    toolBar_->addWidget(playbackRateSpinBox_);
+    connect(playbackRateSpinBox_, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        emit playbackRateChanged(value);
+    });
+
     waveform_ = new WaveformWidget(this);
     layout->addWidget(waveform_, 1);
 

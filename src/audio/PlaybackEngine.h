@@ -26,9 +26,11 @@ struct PlaybackState
     std::mutex mutex;
     std::vector<PlaybackClip> clips;
     std::size_t positionFrame = 0;
+    double preciseFrame = 0.0;
     std::size_t durationFrames = 0;
     bool loop = false;
     bool running = false;
+    float playbackRate = 1.0F;
     std::uint32_t sampleRate = 0;
     std::uint16_t channels = 0;
     float peak = 0.0F;
@@ -44,7 +46,8 @@ public:
     PlaybackEngine& operator=(const PlaybackEngine&) = delete;
 
     bool start(int deviceIndex, std::uint32_t sampleRate, std::vector<PlaybackClip> clips,
-               std::size_t startFrame, std::size_t durationFrames, bool loop, std::string* error = nullptr);
+               std::size_t startFrame, std::size_t durationFrames, bool loop,
+               float playbackRate = 1.0F, std::string* error = nullptr);
     bool stop(std::string* error = nullptr);
     bool seek(std::size_t frame);
     std::size_t currentFrame() const;
