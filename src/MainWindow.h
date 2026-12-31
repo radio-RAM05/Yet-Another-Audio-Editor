@@ -7,6 +7,7 @@
 
 #include <QWidget>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 #include <vector>
@@ -60,6 +61,7 @@ signals:
     void vstRequested();
     void zoomRequested(int delta, quint64 anchorFrame);
     void playheadRequested(quint64 frame);
+    void filesDropped(const QStringList& paths);
 
 private:
     struct EffectsState

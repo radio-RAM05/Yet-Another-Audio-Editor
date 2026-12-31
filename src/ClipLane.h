@@ -5,6 +5,7 @@
 #include <QtGlobal>
 #include <QPoint>
 #include <QRect>
+#include <QStringList>
 #include <QWidget>
 
 #include <cstddef>
@@ -15,6 +16,9 @@
 class QPainter;
 class QContextMenuEvent;
 class QKeyEvent;
+class QDragEnterEvent;
+class QDragMoveEvent;
+class QDropEvent;
 
 class ClipLane : public QWidget
 {
@@ -44,9 +48,14 @@ signals:
     void clipTrimmed(quint64 trackId, quint64 clipId, quint64 startFrame, quint64 lengthFrames);
     void clipVolumePointAdded(quint64 trackId, quint64 clipId, quint64 sourceFrame, float gain);
     void clipVolumePointChanged(quint64 trackId, quint64 clipId, quint64 pointIndex, quint64 sourceFrame, float gain);
+    void filesDropped(const QStringList& paths, quint64 frame);
+    void fileIdDropped(quint64 fileId, quint64 frame);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;

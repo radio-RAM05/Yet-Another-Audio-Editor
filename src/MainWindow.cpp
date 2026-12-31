@@ -198,6 +198,9 @@ MainWindow::MainWindow(QWidget* parent)
     connect(waveform_, &WaveformWidget::playheadRequested, this, [this](quint64 frame) {
         emit playheadRequested(frame);
     });
+    connect(waveform_, &WaveformWidget::filesDropped, this, [this](const QStringList& paths) {
+        emit filesDropped(paths);
+    });
 
     refresh();
 }

@@ -9,14 +9,17 @@
 #include <QMainWindow>
 #include <QPoint>
 #include <QString>
+#include <QStringList>
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 class ClipLane;
+class FileListWidget;
 class MainWindow;
 class QAction;
 class QCheckBox;
@@ -118,7 +121,13 @@ private:
     void onFileSelectionChanged();
     void onSingleTrackContentChanged();
     void onSingleTrackFileOpened(const QString& filePath);
-    void addCurrentFileToMix();
+    bool addFileToMix(std::size_t fileIndex, std::uint64_t trackId, std::size_t frame);
+    void importFilesToLibrary(const QStringList& paths);
+    void importFilesToTrack(const QStringList& paths, std::uint64_t trackId, std::size_t frame);
+    void importFileToSingleTrack(const QString& path);
+    void loadFilesAsync(const QStringList& paths,
+                        std::function<void(std::vector<AudioImportResult>)> callback);
+    void onFileIdDropped(quint64 fileId, std::uint64_t trackId, std::size_t frame);
     void openCompressorDialog();
     void openEqualizerDialog();
     void openVstDialog();
@@ -181,9 +190,8 @@ private:
     std::size_t selectionStartFrame_ = 0;
     std::size_t selectionEndFrame_ = 0;
     QTabWidget* sideTabs_ = nullptr;
-    QListWidget* fileList_ = nullptr;
+    FileListWidget* fileList_ = nullptr;
     QListWidget* activePluginsList_ = nullptr;
-    QPushButton* addToMixButton_ = nullptr;
     std::vector<LoadedAudioFile> loadedFiles_;
     int currentFileIndex_ = -1;
     std::uint64_t nextFileId_ = 1;

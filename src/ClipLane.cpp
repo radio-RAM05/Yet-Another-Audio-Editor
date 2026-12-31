@@ -3,18 +3,27 @@
 #include <QAction>
 #include <QColor>
 #include <QContextMenuEvent>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QMimeData>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPalette>
 #include <QSizePolicy>
 #include <QString>
+#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+
+namespace {
+const char* fileIdMimeType = "application/x-yaee-file-id";
+}
 
 ClipLane::ClipLane(QWidget* parent)
     : QWidget(parent)
@@ -29,6 +38,61 @@ ClipLane::ClipLane(QWidget* parent)
     darkPalette.setColor(QPalette::Highlight, QColor(0, 120, 215));
     setPalette(darkPalette);
     setAutoFillBackground(true);
+    setAcceptDrops(true);
+}
+
+void ClipLane::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasUrls() || event->mimeData()->hasFormat(QString::fromLatin1(fileIdMimeType))) {
+        event->acceptProposedAction();
+        return;
+    }
+    QWidget::dragEnterEvent(event);
+}
+
+void ClipLane::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (event->mimeData()->hasUrls() || event->mimeData()->hasFormat(QString::fromLatin1(fileIdMimeType))) {
+        event->acceptProposedAction();
+        return;
+    }
+    QWidget::dragMoveEvent(event);
+}
+
+void ClipLane::dropEvent(QDropEvent* event)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    const std::size_t frame = frameAt(event->position().x());
+#else
+    const std::size_t frame = frameAt(event->pos().x());
+#endif
+    if (event->mimeData()->hasFormat(QString::fromLatin1(fileIdMimeType))) {
+        const QByteArray ids = event->mimeData()->data(QString::fromLatin1(fileIdMimeType));
+        const QList<QByteArray> parts = ids.split(';');
+        if (!parts.isEmpty()) {
+            bool ok = false;
+            const qulonglong id = parts.first().toULongLong(&ok);
+            if (ok && id != 0) {
+                emit fileIdDropped(id, frame);
+                event->acceptProposedAction();
+                return;
+            }
+        }
+    }
+    if (event->mimeData()->hasUrls()) {
+        QStringList paths;
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                paths.push_back(url.toLocalFile());
+            }
+        }
+        if (!paths.isEmpty()) {
+            emit filesDropped(paths, frame);
+            event->acceptProposedAction();
+            return;
+        }
+    }
+    QWidget::dropEvent(event);
 }
 
 void ClipLane::setTrack(const yaee::Track* track)

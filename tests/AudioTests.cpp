@@ -83,6 +83,40 @@ void testAudioPeaks()
     expect(yaee::computeAudioPeaks(buffer, 0).empty(), "Zero buckets must produce no peaks.");
 }
 
+void testResample()
+{
+    const AudioBuffer constant(44100, 1, std::vector<float>(441, 0.5F));
+    const AudioBuffer upsampled = yaee::resample(constant, 48000);
+    expect(upsampled.sampleRate() == 48000, "Resample must set the target sample rate.");
+    expect(upsampled.frameCount() == 480, "Upsampling 441 frames at 44100 to 48000 must give 480 frames.");
+    for (const float sample : upsampled.samples()) {
+        expectNear(sample, 0.5F);
+    }
+
+    const AudioBuffer downsampled = yaee::resample(constant, 22050);
+    expect(downsampled.sampleRate() == 22050, "Downsampling must set the target sample rate.");
+    expect(downsampled.frameCount() == 221, "Downsampling 441 frames at 44100 to 22050 must give 221 frames.");
+
+    const AudioBuffer ramp(4000, 1, {0.0F, 1.0F, 2.0F, 3.0F});
+    const AudioBuffer doubled = yaee::resample(ramp, 8000);
+    expect(doubled.frameCount() == 8, "Doubling the sample rate must double the frame count.");
+    expectNear(doubled.sample(0, 0), 0.0F);
+    expectNear(doubled.sample(2, 0), 1.0F);
+    expectNear(doubled.sample(4, 0), 2.0F);
+    expectNear(doubled.sample(1, 0), 0.5F);
+
+    const AudioBuffer unchanged = yaee::resample(ramp, 4000);
+    expect(unchanged.frameCount() == ramp.frameCount(), "Same-rate resample must preserve frames.");
+    for (std::size_t frame = 0; frame < ramp.frameCount(); ++frame) {
+        expectNear(unchanged.sample(frame, 0), ramp.sample(frame, 0));
+    }
+
+    const AudioBuffer stereo(44100, 2, {0.0F, 1.0F, 1.0F, 0.0F});
+    const AudioBuffer stereoOut = yaee::resample(stereo, 48000);
+    expect(stereoOut.channels() == 2, "Resample must preserve the channel count.");
+    expect(stereoOut.frameCount() == 2, "Resample must preserve short buffer length ratio.");
+}
+
 void testVolumeEnvelope()
 {
     std::vector<yaee::VolumePoint> envelope = yaee::makeVolumeEnvelope(4);
@@ -367,6 +401,7 @@ int main()
     const std::vector<std::pair<std::string, void (*)()>> tests = {
         {"AudioBuffer", testAudioBuffer},
         {"AudioPeaks", testAudioPeaks},
+        {"Resample", testResample},
         {"VolumeEnvelope", testVolumeEnvelope},
         {"Limiter", testLimiter},
         {"HardLimiter", testHardLimiter},

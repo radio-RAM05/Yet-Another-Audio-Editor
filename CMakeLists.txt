@@ -167,6 +167,8 @@ if(YAEE_BUILD_GUI)
             src/DawWindow.h
             src/EffectDialogs.cpp
             src/EffectDialogs.h
+            src/FileListWidget.cpp
+            src/FileListWidget.h
             src/HoverPopupButton.cpp
             src/HoverPopupButton.h
             src/LimiterDialog.cpp

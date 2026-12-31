@@ -4,10 +4,15 @@
 
 #include <QtGlobal>
 #include <QPoint>
+#include <QStringList>
 #include <QWidget>
 
 #include <cstddef>
 #include <vector>
+
+class QDragEnterEvent;
+class QDragMoveEvent;
+class QDropEvent;
 
 class WaveformWidget : public QWidget
 {
@@ -30,9 +35,13 @@ signals:
     void volumeEnvelopeChanged();
     void zoomRequested(int delta, quint64 anchorFrame);
     void playheadRequested(quint64 frame);
+    void filesDropped(const QStringList& paths);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;

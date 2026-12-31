@@ -486,6 +486,20 @@ std::uint32_t Session::sampleRate() const
     return sampleRate_;
 }
 
+bool Session::setSampleRate(std::uint32_t sampleRate)
+{
+    if (sampleRate == 0) {
+        return false;
+    }
+    for (const Track& track : tracks_) {
+        if (!track.clips.empty()) {
+            return false;
+        }
+    }
+    sampleRate_ = sampleRate;
+    return true;
+}
+
 double Session::tempoBpm() const
 {
     return tempoBpm_;

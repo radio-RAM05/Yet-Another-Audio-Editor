@@ -80,6 +80,34 @@ std::vector<AudioPeak> computeAudioPeaks(const AudioBuffer& buffer, std::size_t 
     return peaks;
 }
 
+AudioBuffer resample(const AudioBuffer& input, std::uint32_t targetSampleRate)
+{
+    if (input.isEmpty() || targetSampleRate == 0 || targetSampleRate == input.sampleRate()) {
+        return input;
+    }
+    const std::size_t inputFrames = input.frameCount();
+    const std::uint16_t channels = input.channels();
+    const std::size_t outputFrames = static_cast<std::size_t>(
+        static_cast<double>(inputFrames) * targetSampleRate / input.sampleRate() + 0.5);
+    if (outputFrames == 0) {
+        return AudioBuffer(targetSampleRate, channels, std::vector<float>());
+    }
+    std::vector<float> output(outputFrames * channels);
+    const double step = static_cast<double>(input.sampleRate()) / targetSampleRate;
+    for (std::size_t outFrame = 0; outFrame < outputFrames; ++outFrame) {
+        const double sourcePos = outFrame * step;
+        const std::size_t frame = std::min(static_cast<std::size_t>(sourcePos), inputFrames - 1);
+        const std::size_t next = std::min(frame + 1, inputFrames - 1);
+        const float fraction = static_cast<float>(sourcePos - frame);
+        for (std::uint16_t channel = 0; channel < channels; ++channel) {
+            const float current = input.sample(frame, channel);
+            const float following = input.sample(next, channel);
+            output[outFrame * channels + channel] = current + (following - current) * fraction;
+        }
+    }
+    return AudioBuffer(targetSampleRate, channels, std::move(output));
+}
+
 std::vector<VolumePoint> makeVolumeEnvelope(std::size_t frameCount, float gain)
 {
     if (frameCount == 0) {

@@ -94,6 +94,7 @@ public:
 
     std::size_t contentDurationFrames() const;
     std::uint32_t sampleRate() const;
+    bool setSampleRate(std::uint32_t sampleRate);
     double tempoBpm() const;
     void setTempoBpm(double bpm);
     int timeSignatureNumerator() const;

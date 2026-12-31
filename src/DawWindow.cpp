@@ -3,6 +3,7 @@
 #include "AppSettingsDialog.h"
 #include "ClipLane.h"
 #include "EffectDialogs.h"
+#include "FileListWidget.h"
 #include "LimiterDialog.h"
 #include "MainWindow.h"
 #include "TimelineRuler.h"
@@ -245,6 +246,16 @@ DawWindow::DawWindow(QWidget* parent)
     });
     connect(singleTrackView_, &MainWindow::playheadRequested, this, [this](quint64 frame) {
         requestPlayhead(static_cast<std::size_t>(frame));
+    });
+    connect(singleTrackView_, &MainWindow::filesDropped, this, [this](const QStringList& paths) {
+        if (paths.size() == 1) {
+            importFileToSingleTrack(paths.first());
+        } else {
+            importFilesToLibrary(paths);
+            if (!paths.isEmpty()) {
+                importFileToSingleTrack(paths.first());
+            }
+        }
     });
     viewStack_->addWidget(singleTrackView_);
     
@@ -491,19 +502,28 @@ void DawWindow::importAudio()
             }
         }
 
+        if (session_.contentDurationFrames() == 0) {
+            session_.setSampleRate(result.buffer->sampleRate());
+        }
+        yaee::AudioBuffer mixBuffer = *result.buffer;
+        if (mixBuffer.sampleRate() != session_.sampleRate()) {
+            mixBuffer = yaee::resample(mixBuffer, session_.sampleRate());
+            result.waveform = yaee::computeAudioPeaks(mixBuffer);
+        }
+
         yaee::AudioClip clip;
         clip.name = std::move(result.name);
         clip.startFrame = startFrame;
-        clip.buffer = std::move(*result.buffer);
+        clip.buffer = std::move(mixBuffer);
         clip.volumeEnvelope = yaee::makeVolumeEnvelope(clip.buffer.frameCount(), clip.gain);
         clip.waveform = std::move(result.waveform);
         
         LoadedAudioFile libraryFile;
         libraryFile.id = nextFileId_++;
         libraryFile.name = QString::fromStdString(clip.name);
-        libraryFile.buffer = clip.buffer;
-        libraryFile.waveform = clip.waveform;
-        libraryFile.volumeEnvelope = clip.volumeEnvelope;
+        libraryFile.buffer = *result.buffer;
+        libraryFile.waveform.clear();
+        libraryFile.volumeEnvelope = yaee::makeVolumeEnvelope(libraryFile.buffer.frameCount(), 1.0F);
         loadedFiles_.push_back(std::move(libraryFile));
         currentFileIndex_ = static_cast<int>(loadedFiles_.size()) - 1;
         refreshFileList();
@@ -1308,6 +1328,12 @@ void DawWindow::rebuildTracks()
             refreshClipLanes();
             statusBar()->showMessage(tr("Enveloppe de volume modifiée."));
         });
+        connect(lane, &ClipLane::filesDropped, this, [this, trackId](const QStringList& paths, quint64 frame) {
+            importFilesToTrack(paths, trackId, static_cast<std::size_t>(frame));
+        });
+        connect(lane, &ClipLane::fileIdDropped, this, [this, trackId](quint64 fileId, quint64 frame) {
+            onFileIdDropped(fileId, trackId, static_cast<std::size_t>(frame));
+        });
     }
     tracksLayout_->addStretch();
     updateTimelineView();
@@ -1841,17 +1867,14 @@ QWidget* DawWindow::createSidePanel()
     
     auto* filesTab = new QWidget;
     auto* filesLayout = new QVBoxLayout(filesTab);
-    fileList_ = new QListWidget(filesTab);
-    fileList_->setSelectionMode(QAbstractItemView::SingleSelection);
+    fileList_ = new FileListWidget(filesTab);
     connect(fileList_, &QListWidget::currentRowChanged, this, [this](int) {
         onFileSelectionChanged();
     });
-    filesLayout->addWidget(fileList_);
-    addToMixButton_ = new QPushButton(tr("Ajouter au mix"), filesTab);
-    connect(addToMixButton_, &QPushButton::clicked, this, [this] {
-        addCurrentFileToMix();
+    connect(fileList_, &FileListWidget::filesDropped, this, [this](const QStringList& paths) {
+        importFilesToLibrary(paths);
     });
-    filesLayout->addWidget(addToMixButton_);
+    filesLayout->addWidget(fileList_);
     sideTabs_->addTab(filesTab, tr("Fichiers"));
     
     auto* pluginsTab = new QWidget;
@@ -1962,23 +1985,36 @@ void DawWindow::onSingleTrackFileOpened(const QString& filePath)
     statusBar()->showMessage(tr("Fichier ajouté à la bibliothèque : %1").arg(file.name));
 }
 
-void DawWindow::addCurrentFileToMix()
+bool DawWindow::addFileToMix(std::size_t fileIndex, std::uint64_t trackId, std::size_t frame)
 {
-    if (currentFileIndex_ < 0 || currentFileIndex_ >= static_cast<int>(loadedFiles_.size())) {
-        QMessageBox::warning(this, tr("Erreur"), tr("Sélectionnez d’abord un fichier."));
-        return;
+    if (fileIndex >= loadedFiles_.size()) {
+        return false;
     }
-    const auto& file = loadedFiles_[currentFileIndex_];
-    if (file.buffer.sampleRate() != session_.sampleRate()) {
-        QMessageBox::warning(this, tr("Erreur"), 
-            tr("Le taux d’échantillonnage (%1 Hz) ne correspond pas à la session (%2 Hz).")
-                .arg(file.buffer.sampleRate()).arg(session_.sampleRate()));
-        return;
+    const LoadedAudioFile& file = loadedFiles_[fileIndex];
+    if (file.buffer.isEmpty()) {
+        return false;
     }
-    
-    std::uint64_t trackId = selectedTrackId_;
-    yaee::Track* track = session_.track(trackId);
-    if (track == nullptr || track->type != yaee::TrackType::Audio) {
+
+    if (session_.contentDurationFrames() == 0) {
+        session_.setSampleRate(file.buffer.sampleRate());
+    }
+
+    yaee::AudioBuffer buffer = file.buffer;
+    std::vector<yaee::VolumePoint> envelope = file.volumeEnvelope;
+    if (buffer.sampleRate() != session_.sampleRate()) {
+        const std::uint32_t sourceRate = buffer.sampleRate();
+        buffer = yaee::resample(buffer, session_.sampleRate());
+        for (yaee::VolumePoint& point : envelope) {
+            point.frame = static_cast<std::size_t>(
+                static_cast<double>(point.frame) * session_.sampleRate() / sourceRate + 0.5);
+        }
+    }
+    if (envelope.size() < 2) {
+        envelope = yaee::makeVolumeEnvelope(buffer.frameCount(), 1.0F);
+    }
+
+    yaee::Track* target = session_.track(trackId);
+    if (target == nullptr || target->type != yaee::TrackType::Audio) {
         trackId = 0;
         for (const yaee::Track& candidate : session_.tracks()) {
             if (candidate.type == yaee::TrackType::Audio) {
@@ -1990,26 +2026,161 @@ void DawWindow::addCurrentFileToMix()
             trackId = session_.addAudioTrack("Piste audio");
         }
     }
-    
+
     yaee::AudioClip clip;
     clip.name = file.name.toStdString();
-    clip.startFrame = playheadFrame_;
-    clip.buffer = file.buffer;
-    clip.volumeEnvelope = file.volumeEnvelope.empty()
-        ? yaee::makeVolumeEnvelope(file.buffer.frameCount(), 1.0F)
-        : file.volumeEnvelope;
+    clip.startFrame = frame;
+    clip.buffer = std::move(buffer);
+    clip.volumeEnvelope = std::move(envelope);
     clip.waveform = file.waveform.empty()
-        ? yaee::computeAudioPeaks(file.buffer, std::min<std::size_t>(2048, file.buffer.frameCount()))
+        ? yaee::computeAudioPeaks(clip.buffer, std::min<std::size_t>(2048, clip.buffer.frameCount()))
         : file.waveform;
     if (session_.addClip(trackId, std::move(clip)) == 0) {
-        QMessageBox::warning(this, tr("Erreur"), tr("Impossible d’ajouter le fichier au mix."));
-        return;
+        return false;
     }
     selectedTrackId_ = trackId;
-    if (viewStack_->currentWidget() == multiTrackView_) {
-        rebuildTracks();
+    statusBar()->showMessage(tr("Ajouté au mix : %1").arg(file.name));
+    return true;
+}
+
+void DawWindow::loadFilesAsync(const QStringList& paths,
+                               std::function<void(std::vector<AudioImportResult>)> callback)
+{
+    if (paths.isEmpty()) {
+        return;
     }
-    statusBar()->showMessage(tr("Fichier ajouté au mix : %1").arg(file.name));
+    auto* watcher = new QFutureWatcher<std::vector<AudioImportResult>>(this);
+    connect(watcher, &QFutureWatcher<std::vector<AudioImportResult>>::finished, this,
+            [watcher, callback]() {
+        const std::vector<AudioImportResult> results = watcher->result();
+        watcher->deleteLater();
+        callback(results);
+    });
+    watcher->setFuture(QtConcurrent::run([paths]() {
+        std::vector<AudioImportResult> results;
+        for (const QString& path : paths) {
+            AudioImportResult result;
+            result.name = QFileInfo(path).fileName().toStdString();
+            const bool mp3 = path.endsWith(QStringLiteral(".mp3"), Qt::CaseInsensitive);
+            yaee::EditorEngine engine;
+            result.loaded = mp3 ? engine.loadMp3(path.toStdString(), &result.error)
+                                : engine.loadWav(path.toStdString(), &result.error);
+            if (result.loaded) {
+                result.buffer = std::make_shared<yaee::AudioBuffer>(engine.takeBuffer());
+                result.waveform = yaee::computeAudioPeaks(*result.buffer);
+            }
+            results.push_back(std::move(result));
+        }
+        return results;
+    }));
+}
+
+void DawWindow::importFilesToLibrary(const QStringList& paths)
+{
+    loadFilesAsync(paths, [this](std::vector<AudioImportResult> results) {
+        std::size_t added = 0;
+        for (auto& result : results) {
+            if (!result.loaded || !result.buffer) {
+                continue;
+            }
+            LoadedAudioFile file;
+            file.id = nextFileId_++;
+            file.name = QString::fromStdString(result.name);
+            file.buffer = std::move(*result.buffer);
+            file.waveform = std::move(result.waveform);
+            file.volumeEnvelope = yaee::makeVolumeEnvelope(file.buffer.frameCount(), 1.0F);
+            loadedFiles_.push_back(std::move(file));
+            ++added;
+        }
+        if (added > 0) {
+            currentFileIndex_ = static_cast<int>(loadedFiles_.size()) - 1;
+            refreshFileList();
+            statusBar()->showMessage(tr("%1 fichier(s) ajouté(s) à la bibliothèque.").arg(added));
+        } else {
+            QMessageBox::warning(this, tr("Erreur"), tr("Impossible de charger les fichiers déposés."));
+        }
+    });
+}
+
+void DawWindow::importFileToSingleTrack(const QString& path)
+{
+    loadFilesAsync({path}, [this](std::vector<AudioImportResult> results) {
+        if (results.empty() || !results[0].loaded || !results[0].buffer) {
+            QMessageBox::warning(this, tr("Erreur"), tr("Impossible de charger le fichier déposé."));
+            return;
+        }
+        const QString name = QString::fromStdString(results[0].name);
+        yaee::AudioBuffer buffer = *results[0].buffer;
+        singleTrackView_->setBuffer(buffer, name);
+
+        LoadedAudioFile file;
+        file.id = nextFileId_++;
+        file.name = name;
+        file.buffer = std::move(buffer);
+        file.waveform = std::move(results[0].waveform);
+        file.volumeEnvelope = singleTrackView_->volumeEnvelope();
+        loadedFiles_.push_back(std::move(file));
+        currentFileIndex_ = static_cast<int>(loadedFiles_.size()) - 1;
+        refreshFileList();
+        if (ruler_ != nullptr && viewStack_->currentWidget() == singleTrackView_) {
+            ruler_->setDurationFrames(singleTrackView_->buffer().frameCount());
+            ruler_->setSampleRate(singleTrackView_->buffer().sampleRate());
+            viewStartFrame_ = 0;
+            timelineZoom_ = 1.0;
+            updateTimelineView();
+        }
+        statusBar()->showMessage(tr("Fichier chargé : %1").arg(name));
+    });
+}
+
+void DawWindow::importFilesToTrack(const QStringList& paths, std::uint64_t trackId, std::size_t frame)
+{
+    loadFilesAsync(paths, [this, trackId, frame](std::vector<AudioImportResult> results) {
+        std::size_t currentFrame = frame;
+        std::size_t added = 0;
+        for (auto& result : results) {
+            if (!result.loaded || !result.buffer) {
+                continue;
+            }
+            LoadedAudioFile file;
+            file.id = nextFileId_++;
+            file.name = QString::fromStdString(result.name);
+            file.buffer = *result.buffer;
+            file.waveform = std::move(result.waveform);
+            file.volumeEnvelope = yaee::makeVolumeEnvelope(file.buffer.frameCount(), 1.0F);
+            loadedFiles_.push_back(std::move(file));
+            const std::size_t fileIndex = loadedFiles_.size() - 1;
+            if (addFileToMix(fileIndex, trackId, currentFrame)) {
+                ++added;
+                const yaee::Track* track = session_.track(trackId);
+                if (track != nullptr && !track->clips.empty()) {
+                    currentFrame += yaee::audioClipLength(track->clips.back());
+                }
+            }
+        }
+        refreshFileList();
+        if (viewStack_->currentWidget() == multiTrackView_) {
+            rebuildTracks();
+        }
+        if (added > 0) {
+            statusBar()->showMessage(tr("%1 fichier(s) ajouté(s) au mix.").arg(added));
+        } else {
+            QMessageBox::warning(this, tr("Erreur"), tr("Impossible de charger les fichiers déposés."));
+        }
+    });
+}
+
+void DawWindow::onFileIdDropped(quint64 fileId, std::uint64_t trackId, std::size_t frame)
+{
+    for (std::size_t index = 0; index < loadedFiles_.size(); ++index) {
+        if (loadedFiles_[index].id == fileId) {
+            if (addFileToMix(index, trackId, frame) && viewStack_->currentWidget() == multiTrackView_) {
+                rebuildTracks();
+            }
+            return;
+        }
+    }
+    statusBar()->showMessage(tr("Fichier introuvable dans la bibliothèque."));
 }
 
 void DawWindow::openCompressorDialog()

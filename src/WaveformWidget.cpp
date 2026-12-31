@@ -1,6 +1,10 @@
 #include "WaveformWidget.h"
 
 #include <QMouseEvent>
+#include <QDragEnterEvent>
+#include <QDragMoveEvent>
+#include <QDropEvent>
+#include <QMimeData>
 #include <QPainter>
 #include <QPaintEvent>
 #include <QPalette>
@@ -8,6 +12,7 @@
 #include <QSizePolicy>
 #include <QString>
 #include <QWheelEvent>
+#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
@@ -19,6 +24,43 @@ WaveformWidget::WaveformWidget(QWidget* parent)
     setMinimumHeight(220);
     setMouseTracking(true);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    setAcceptDrops(true);
+}
+
+void WaveformWidget::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        event->acceptProposedAction();
+        return;
+    }
+    QWidget::dragEnterEvent(event);
+}
+
+void WaveformWidget::dragMoveEvent(QDragMoveEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        event->acceptProposedAction();
+        return;
+    }
+    QWidget::dragMoveEvent(event);
+}
+
+void WaveformWidget::dropEvent(QDropEvent* event)
+{
+    if (event->mimeData()->hasUrls()) {
+        QStringList paths;
+        for (const QUrl& url : event->mimeData()->urls()) {
+            if (url.isLocalFile()) {
+                paths.push_back(url.toLocalFile());
+            }
+        }
+        if (!paths.isEmpty()) {
+            emit filesDropped(paths);
+            event->acceptProposedAction();
+            return;
+        }
+    }
+    QWidget::dropEvent(event);
 }
 
 void WaveformWidget::setBuffer(const yaee::AudioBuffer* buffer)
